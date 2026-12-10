@@ -20,6 +20,8 @@ if (typeof ListenBrainzApi === 'undefined') {
         var CACHE_MS = 5 * 60 * 1000;
         var RANGES = { '7day': 'week', '1month': 'month', '3month': 'quarter', '6month': 'half_yearly',
             '12month': 'year', overall: 'all_time' };
+        // ListenBrainz's own calendar periods, as on its website, passed through as they are.
+        var LB_RANGES = { this_week: 1, this_month: 1, this_year: 1, week: 1, month: 1, year: 1, all_time: 1 };
 
         var cache = {};
         var cacheSize = 0;
@@ -42,10 +44,6 @@ if (typeof ListenBrainzApi === 'undefined') {
             return isMbid(mbid) ? 'https://musicbrainz.org/recording/' + mbid
                 : 'https://musicbrainz.org/search?type=recording&query=' + enc(artist + ' ' + track);
         }
-        function releaseUrl(artist, release, mbid) {
-            return isMbid(mbid) ? 'https://listenbrainz.org/release/' + mbid + '/' : albumUrl(artist, release);
-        }
-
         // done(json) or done(null, why). 204 = ListenBrainz has not calculated these statistics yet: {}.
         function getJson(url, body, done, retried) {
             var key = url + '|' + (body || '');
@@ -53,8 +51,12 @@ if (typeof ListenBrainzApi === 'undefined') {
             // What is playing and what was just heard are never served from the cache.
             var live = /\/(listens\?count=|playing-now)/.test(url);
             if (!live && hit && new Date().getTime() - hit.at < CACHE_MS) return done(hit.json);
-            XmlHttpGet.request(body ? 'POST' : 'GET', url, body ? { 'User-Agent': HEADERS['User-Agent'],
-                'Content-Type': 'application/json' } : HEADERS, body, TIMEOUT_MS, function (status, text, retryAfter) {
+            var headers = { 'User-Agent': HEADERS['User-Agent'] };
+            if (body) headers['Content-Type'] = 'application/json';
+            // Only to ListenBrainz's own API; some of its requests now refuse anyone without one.
+            var token = PlaybackStatsSource.listenbrainzToken();
+            if (token && url.indexOf(API) === 0) headers.Authorization = 'Token ' + token;
+            XmlHttpGet.request(body ? 'POST' : 'GET', url, headers, body, TIMEOUT_MS, function (status, text, retryAfter) {
                 var json = null;
                 if (status === 429 && !retried) {
                     window.SetTimeout(function () { getJson(url, body, done, true); },
@@ -66,7 +68,13 @@ if (typeof ListenBrainzApi === 'undefined') {
                 if (status === 200) {
                     try { json = JSON.parse(text); } catch (e) { reportFailure('a reply was malformed', e); }
                 }
-                if (json === null) return done(null, status ? 'HTTP ' + status : 'No response');
+                if (json === null) {
+                    // Show ListenBrainz's own reason ("you need to provide an Auth token...") with the code.
+                    var reason = '';
+                    try { reason = String(JSON.parse(text).error || ''); } catch (e2) { }
+                    if (reason.length > 160) reason = reason.slice(0, 157) + '...';
+                    return done(null, status ? 'HTTP ' + status + (reason ? ' - ' + reason : '') : 'No response');
+                }
                 if (cacheSize > 60) { cache = {}; cacheSize = 0; }
                 cache[key] = { at: new Date().getTime(), json: json };
                 cacheSize++;
@@ -106,6 +114,9 @@ if (typeof ListenBrainzApi === 'undefined') {
         function popularList(kind, artist, handle, done) {
             artistMbid(artist, handle, function (mbid) {
                 if (!mbid) return done([], mbid);
+                if (!PlaybackStatsSource.listenbrainzToken()) {
+                    return done(null, mbid, 'add your user token in Global settings to see this');
+                }
                 getJson(API + 'popularity/' + kind + '-for-artist/' + mbid, null, function (json, why) {
                     done(json instanceof Array ? json : null, mbid, why);
                 });
@@ -234,22 +245,27 @@ if (typeof ListenBrainzApi === 'undefined') {
             ], function () { done(answered ? { user: info } : null, 'No reply for this user'); });
         }
 
-        // kind: artists | recordings | releases
+        function rangeFor(period) {
+            return RANGES[period] || (LB_RANGES[period] ? period : 'all_time');
+        }
+
+        // kind: artists | recordings | release-groups
         function userStats(user, kind, params, done) {
             var limit = Number(params.limit) || 25;
             var page = Number(params.page) || 1;
-            var url = API + 'stats/user/' + enc(user) + '/' + kind + '?range=' + (RANGES[params.period] || 'all_time') +
+            var key = kind.replace(/-/g, '_'); // release-groups -> release_groups
+            var url = API + 'stats/user/' + enc(user) + '/' + kind + '?range=' + rangeFor(params.period) +
                 '&count=' + limit + '&offset=' + (page - 1) * limit;
             getJson(url, null, function (json, why) {
                 if (!json) return done(null, why);
                 var p = json.payload || {};
-                var total = p['total_' + kind.slice(0, -1) + '_count'] || 0;
-                done(p[kind] || [], null, { totalPages: Math.ceil(total / limit) });
+                var total = p['total_' + key.slice(0, -1) + '_count'] || 0;
+                done(p[key] || [], null, { totalPages: Math.ceil(total / limit) });
             });
         }
 
         function topList(user, method, params, done) {
-            var kind = method === 'user.gettopartists' ? 'artists' : (method === 'user.gettoptracks' ? 'recordings' : 'releases');
+            var kind = method === 'user.gettopartists' ? 'artists' : (method === 'user.gettoptracks' ? 'recordings' : 'release-groups');
             userStats(user, kind, params, function (rows, why, attr) {
                 if (!rows) return done(null, why);
                 var out = [], i, r;
@@ -261,8 +277,9 @@ if (typeof ListenBrainzApi === 'undefined') {
                         out.push({ name: r.track_name, playcount: r.listen_count, artist: { name: r.artist_name },
                             url: trackUrl(r.artist_name, r.track_name, r.recording_mbid) });
                     } else {
-                        out.push({ name: r.release_name, playcount: r.listen_count, artist: { name: r.artist_name },
-                            url: releaseUrl(r.artist_name, r.release_name, r.release_mbid) });
+                        // Albums are release groups, as on the website: editions of one album count together.
+                        out.push({ name: r.release_group_name, playcount: r.listen_count, artist: { name: r.artist_name },
+                            url: albumUrl(r.artist_name, r.release_group_name, r.release_group_mbid) });
                     }
                 }
                 if (method === 'user.getweeklyalbumchart') return done({ weeklyalbumchart: { album: out } });

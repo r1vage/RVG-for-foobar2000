@@ -84,6 +84,7 @@ if (typeof PlaybackStatsSource === 'undefined') {
         }
         var onlineService = normaliseService(window.GetProperty(PROPERTY_PREFIX + 'Online service', SERVICE_LASTFM));
         var listenbrainzUser = String(window.GetProperty(PROPERTY_PREFIX + 'ListenBrainz user', ''));
+        var listenbrainzToken = String(window.GetProperty(PROPERTY_PREFIX + 'ListenBrainz token', ''));
         function isListenBrainz() { return onlineService === SERVICE_LISTENBRAINZ; }
 
         var changeListeners = [];
@@ -117,6 +118,14 @@ if (typeof PlaybackStatsSource === 'undefined') {
                 if (value === listenbrainzUser) return true;
                 window.SetProperty(PROPERTY_PREFIX + 'ListenBrainz user', value);
                 listenbrainzUser = value;
+                if (isListenBrainz()) notifyChangeListeners();
+                return true;
+            }
+            if (id === 'statsListenBrainzToken') {
+                value = String(value === undefined || value === null ? '' : value).replace(/\s+/g, '');
+                if (value === listenbrainzToken) return true;
+                window.SetProperty(PROPERTY_PREFIX + 'ListenBrainz token', value);
+                listenbrainzToken = value;
                 if (isListenBrainz()) notifyChangeListeners();
                 return true;
             }
@@ -170,6 +179,13 @@ if (typeof PlaybackStatsSource === 'undefined') {
                 type: 'string',
                 value: listenbrainzUser,
                 hint: 'Used by the online panels when ListenBrainz is selected.'
+            }, {
+                id: 'statsListenBrainzToken',
+                label: 'ListenBrainz user token',
+                type: 'string',
+                value: listenbrainzToken,
+                hint: 'ListenBrainz asks for it to show an artist\'s top tracks and albums. ' +
+                    'Copy it from listenbrainz.org/settings.'
             }, {
                 id: 'statsUpcPrefix',
                 label: 'Ultimate Playcount field prefix',
@@ -231,7 +247,8 @@ if (typeof PlaybackStatsSource === 'undefined') {
 
         function broadcast() {
             try { window.NotifyOthers(UPDATE, { dataSource: dataSource, upcPrefix: upcPrefix,
-                onlineService: onlineService, listenbrainzUser: listenbrainzUser }); } catch (e) { reportFailure('the playback stats update could not be broadcast', e); }
+                onlineService: onlineService, listenbrainzUser: listenbrainzUser,
+                listenbrainzToken: listenbrainzToken }); } catch (e) { reportFailure('the playback stats update could not be broadcast', e); }
         }
 
         function requestSync() {
@@ -249,6 +266,7 @@ if (typeof PlaybackStatsSource === 'undefined') {
                     if (info.upcPrefix !== undefined) applyLocally('statsUpcPrefix', info.upcPrefix);
                     applyLocally('statsDataSource', info.dataSource);
                     if (info.listenbrainzUser !== undefined) applyLocally('statsListenBrainzUser', info.listenbrainzUser);
+                    if (info.listenbrainzToken !== undefined) applyLocally('statsListenBrainzToken', info.listenbrainzToken);
                     if (info.onlineService !== undefined) applyLocally('statsOnlineService', info.onlineService);
                 }
                 return true;
@@ -267,6 +285,7 @@ if (typeof PlaybackStatsSource === 'undefined') {
             upcPrefix: function () { return upcPrefix; },
             isListenBrainz: isListenBrainz,
             listenbrainzUser: function () { return listenbrainzUser; },
+            listenbrainzToken: function () { return listenbrainzToken; },
             // 'Last.fm' or 'ListenBrainz', for labels.
             onlineName: function () { return isListenBrainz() ? 'ListenBrainz' : 'Last.fm'; },
             // The online source's version of a %lastfm_...% title-format string.

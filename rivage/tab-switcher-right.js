@@ -2528,7 +2528,9 @@ function applyGlobalSetting(settingId, value) {
         TrackContext.broadcast();
         return;
     }
-    PlaybackStatsSource.applySetting(settingId, value);
+    // Tell every panel, not just those that read Global settings themselves, so none
+    // keeps the old choice and hands it back later.
+    if (PlaybackStatsSource.applySetting(settingId, value)) PlaybackStatsSource.broadcast();
 }
 
 function on_notify_data(name, info) {

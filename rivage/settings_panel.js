@@ -1355,7 +1355,7 @@ function doExportSettings() {
         showInfoDialog(
             "Exported " + totalSettings + " setting" + (totalSettings === 1 ? "" : "s") +
                 " across " + payload.panels.length + " panel" + (payload.panels.length === 1 ? "" : "s") +
-                ".\n\nThe file holds your API keys and contact info in plain text. Remove them before sharing it.",
+                ".\n\nThe file holds your API keys, tokens and contact info in plain text. Remove them before sharing it.",
             "RVG Settings \u2014 Export complete", path);
     });
 }

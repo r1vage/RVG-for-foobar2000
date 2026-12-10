@@ -211,14 +211,17 @@ if (window.GetProperty(PROP + 'track_context_override', '') === '') {
     window.SetProperty(PROP + 'track_context_override', opt_track_context);
 }
 var opt_chart_type = window.GetProperty(PROP + 'chart_type', ChartType.Songs);
-var opt_period = window.GetProperty(PROP + 'period', 'overall');
+var opt_period = '';
 var opt_row_limit = normaliseInteger(window.GetProperty(PROP + 'row_limit', 10), 4, 25, 10);
 var opt_user_depth = normaliseInteger(window.GetProperty(PROP + 'user_depth', 500), 100, 2000, 500);
 var opt_cache_hours = normaliseInteger(window.GetProperty(PROP + 'cache_hours', 6), 1, 168, 6);
 // Local lifetime play-count tags cannot represent shorter Last.fm periods.
 var opt_local_overall_chart = window.GetProperty(PROP + 'local_overall_chart', true);
 
-var PERIODS = [
+// Last.fm's periods are rolling (the last 7 days, ...). ListenBrainz has its own
+// calendar ones, the same as on its website; mapping one onto the other gave
+// different lists, so each service gets its own choices and its own stored pick.
+var LASTFM_PERIODS = [
     { id: '7day', label: '7 days', short: '7d' },
     { id: '1month', label: '1 month', short: '1mo' },
     { id: '3month', label: '3 months', short: '3mo' },
@@ -226,26 +229,54 @@ var PERIODS = [
     { id: '12month', label: '12 months', short: '1yr' },
     { id: 'overall', label: 'All time', short: 'All' }
 ];
+var LISTENBRAINZ_PERIODS = [
+    { id: 'this_week', label: 'This week', short: 'This week' },
+    { id: 'this_month', label: 'This month', short: 'This month' },
+    { id: 'this_year', label: 'This year', short: 'This year' },
+    { id: 'week', label: 'Last week', short: 'Last week' },
+    { id: 'month', label: 'Last month', short: 'Last month' },
+    { id: 'year', label: 'Last year', short: 'Last year' },
+    { id: 'all_time', label: 'All time', short: 'All time' }
+];
+
+function periods() {
+    return PlaybackStatsSource.isListenBrainz() ? LISTENBRAINZ_PERIODS : LASTFM_PERIODS;
+}
+
+function allTimePeriod() {
+    var list = periods();
+    return list[list.length - 1].id;
+}
+
+function periodProperty() {
+    return PROP + (PlaybackStatsSource.isListenBrainz() ? 'listenbrainz_period' : 'period');
+}
 
 function periodLabel(id) {
-    for (var i = 0; i < PERIODS.length; i++) {
-        if (PERIODS[i].id === id) return PERIODS[i].label;
+    var list = periods();
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) return list[i].label;
     }
     return 'All time';
 }
 
 function validPeriod(id) {
-    for (var i = 0; i < PERIODS.length; i++) {
-        if (PERIODS[i].id === id) return id;
+    var list = periods();
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].id === id) return id;
     }
-    return 'overall';
+    return allTimePeriod();
+}
+
+function loadPeriod() {
+    opt_period = validPeriod(window.GetProperty(periodProperty(), allTimePeriod()));
 }
 
 function validChartType(id) {
     return id === ChartType.Albums ? ChartType.Albums : ChartType.Songs;
 }
 
-opt_period = validPeriod(opt_period);
+loadPeriod();
 opt_chart_type = validChartType(opt_chart_type);
 
 var cacheSaveTimer = null;
@@ -608,7 +639,7 @@ function requestLastfm(context, method, params) {
 }
 
 function localOverallChartActive() {
-    return !!opt_local_overall_chart && opt_period === 'overall';
+    return !!opt_local_overall_chart && opt_period === allTimePeriod();
 }
 
 function resolveLocalChartHandles() {
@@ -1054,8 +1085,9 @@ function drawHeader(gr, x, y, w) {
     var h;
     var title = currentArtist || 'No current artist';
 
-    for (var i = 0; i < PERIODS.length; i++) {
-        periodItems.push({ id: PERIODS[i].id, label: PERIODS[i].short });
+    var periodList = periods();
+    for (var i = 0; i < periodList.length; i++) {
+        periodItems.push({ id: periodList[i].id, label: periodList[i].short });
     }
     periodWidth = chipGroupWidth(periodItems, f_small, periodMin, gapX);
     sameRow = typeWidth + _scale(18) + periodWidth <= w - pad * 2;
@@ -1257,7 +1289,7 @@ function setChartType(chartType) {
 function setPeriod(period) {
     period = validPeriod(period);
     if (period === opt_period) return;
-    window.SetProperty(PROP + 'period', period);
+    window.SetProperty(periodProperty(), period);
     opt_period = period;
     lastFetchKey = '';
     scheduleRefresh(false);
@@ -1395,8 +1427,9 @@ function showMenu(x, y, contextHit) {
     chartMenu.AppendMenuItem(menuFlags(true, opt_chart_type === ChartType.Albums), 11, 'Albums');
     chartMenu.AppendTo(menu, MF_STRING, 'Chart type');
 
-    for (i = 0; i < PERIODS.length; i++) {
-        periodMenu.AppendMenuItem(menuFlags(true, opt_period === PERIODS[i].id), 100 + i, PERIODS[i].label);
+    var periodList = periods();
+    for (i = 0; i < periodList.length; i++) {
+        periodMenu.AppendMenuItem(menuFlags(true, opt_period === periodList[i].id), 100 + i, periodList[i].label);
     }
     periodMenu.AppendTo(menu, MF_STRING, 'Chart period');
 
@@ -1421,8 +1454,8 @@ function showMenu(x, y, contextHit) {
 
     idx = menu.TrackPopupMenu(x, y);
     if (RivageLibraryActions.handle(libraryState, idx)) return;
-    if (idx >= 100 && idx < 100 + PERIODS.length) {
-        setPeriod(PERIODS[idx - 100].id);
+    if (idx >= 100 && idx < 100 + periods().length) {
+        setPeriod(periods()[idx - 100].id);
         return;
     }
 
@@ -1479,7 +1512,6 @@ function on_mouse_rbtn_up(x, y, mask) {
 }
 
 var SETTINGS_PANEL_ID = 'lastfm_charts';
-var SETTINGS_PANEL_LABEL = 'Last.fm charts';
 
 function getMySettings() {
     return [
@@ -1487,14 +1519,9 @@ function getMySettings() {
             { value: ChartType.Songs, label: 'Tracks' },
             { value: ChartType.Albums, label: 'Albums' }
         ], section: 'Charts' },
-        { id: 'period', label: 'Chart period', type: 'choice', value: opt_period, choiceValueType: 'string', choices: [
-            { value: '7day', label: '7 days' },
-            { value: '1month', label: '1 month' },
-            { value: '3month', label: '3 months' },
-            { value: '6month', label: '6 months' },
-            { value: '12month', label: '12 months' },
-            { value: 'overall', label: 'All time' }
-        ], section: 'Charts' },
+        { id: 'period', label: 'Chart period', type: 'choice', value: opt_period, choiceValueType: 'string', choices: periods().map(function (period) {
+            return { value: period.id, label: period.label };
+        }), section: 'Charts' },
         { id: 'rowLimit', label: 'Rows per chart', type: 'number', value: opt_row_limit, min: 4, max: 25, step: 1, section: 'Charts' },
         { id: 'userDepth', label: 'Artist filter search depth', type: 'number', value: opt_user_depth, min: 100, max: 2000, step: 100, section: 'Charts', hint: 'How many top tracks or albums to scan before filtering to the current artist.' },
         { id: 'localOverallChart', label: 'Use local all-time play counts', type: 'bool', value: opt_local_overall_chart, section: 'Charts', hint: 'Reads the %lastfm_play_count% field for the All time period.' },
@@ -1551,7 +1578,7 @@ function on_notify_data(name, info) {
     if (CacheProtocol.consumeClear(name, info, 'lastfmCharts', clearApiCache)) return;
     if (SharedThemeProtocol.consume(name, info)) return;
     if (LastfmCredentialsProtocol.consume(name, info, apply_lastfm_credentials)) return;
-    if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, SETTINGS_PANEL_LABEL, getMySettings)) return;
+    if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, PlaybackStatsSource.onlineName() + ' charts', getMySettings)) return;
     if (SettingsRegistry.consume(name, info, SETTINGS_PANEL_ID, applyMySetting)) return;
     if (SettingsRegistry.consume(name, info, 'global', function (id, value) {
         TrackContext.applySetting(id, value);
@@ -1631,6 +1658,7 @@ scheduleRefresh(false);
 LastfmCredentialsProtocol.requestUntilAnswered();
 
 PlaybackStatsSource.onChange(function () {
+    loadPeriod(); // Last.fm and ListenBrainz keep separate period picks.
     lastFetchKey = '';
     apply_lastfm_credentials(lastfmCreds);
     scheduleRefresh(false);

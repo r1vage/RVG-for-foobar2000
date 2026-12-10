@@ -259,7 +259,9 @@ var refresh_timer = null;
 var refresh_generation = 0;
 var script_active = true;
 
-var PERIODS = [
+// Last.fm's periods are rolling; ListenBrainz has its own calendar ones, as on
+// its website. Each service keeps its own list and its own stored pick.
+var LASTFM_PERIODS = [
 	{ id: '7day', label: '7 days' },
 	{ id: '1month', label: 'Month' },
 	{ id: '3month', label: '3 mo' },
@@ -267,6 +269,21 @@ var PERIODS = [
 	{ id: '12month', label: 'Year' },
 	{ id: 'overall', label: 'All' }
 ];
+var LISTENBRAINZ_PERIODS = [
+	{ id: 'this_week', label: 'This week' },
+	{ id: 'this_month', label: 'This month' },
+	{ id: 'this_year', label: 'This year' },
+	{ id: 'week', label: 'Last week' },
+	{ id: 'month', label: 'Last month' },
+	{ id: 'year', label: 'Last year' },
+	{ id: 'all_time', label: 'All time' }
+];
+function chart_periods() {
+	return PlaybackStatsSource.isListenBrainz() ? LISTENBRAINZ_PERIODS : LASTFM_PERIODS;
+}
+function chart_period_property() {
+	return PlaybackStatsSource.isListenBrainz() ? 'lastfm.listenbrainz_chart_period' : 'lastfm.chart_period';
+}
 var CHART_LIMIT = 20;
 var RECENT_LIMIT = 20;
 
@@ -280,14 +297,15 @@ var TABS = [
 	{ id: 'weekly', label: 'Weekly albums' }
 ];
 function normalise_period(value) {
-	for (var i = 0; i < PERIODS.length; i++) if (PERIODS[i].id == value) return value;
-	return 'overall';
+	var list = chart_periods();
+	for (var i = 0; i < list.length; i++) if (list[i].id == value) return value;
+	return list[list.length - 1].id;
 }
 function normalise_tab(value) {
 	for (var i = 0; i < TABS.length; i++) if (TABS[i].id == value) return value;
 	return 'charts';
 }
-var chart_period = normalise_period(window.GetProperty('lastfm.chart_period', 'overall'));
+var chart_period = normalise_period(window.GetProperty(chart_period_property(), ''));
 var active_tab = normalise_tab(window.GetProperty('lastfm.active_tab', 'charts'));
 
 // Account-list requests survive track changes; username changes invalidate this generation.
@@ -864,8 +882,9 @@ function draw_period_toggle(gr, x0, y, max_x) {
 	var cpad = zoom(8, g_dpi);
 	var x = x0;
 	var row_y = y;
-	for (var i = 0; i < PERIODS.length; i++) {
-		var period = PERIODS[i];
+	var periods = chart_periods();
+	for (var i = 0; i < periods.length; i++) {
+		var period = periods[i];
 		var w = text_w(period.label, f_label) + cpad * 2;
 		if (x > x0 && x + w > max_x) { x = x0; row_y += chip_h + zoom(5, g_dpi); }
 		var id = 'period_' + period.id;
@@ -1279,7 +1298,7 @@ function on_paint(gr) {
 	}
 	var y = tm;
 	var uname = username || opt_username;
-	var brand = 'LAST.FM';
+	var brand = PlaybackStatsSource.onlineName().toUpperCase();
 	var hero_h = lh(f_headline) + lh(f_label) + _scale(14);
 	var hx0 = lm, hx1 = lm + content_w();
 	ui.card(gr, RivageUI.rect(hx0, y + Y_OFFSET, hx1 - hx0, hero_h), {
@@ -1515,7 +1534,7 @@ function set_active_tab(value) {
 function set_chart_period(value) {
 	var next = normalise_period(value);
 	if (next == chart_period) return true;
-	if (!try_set_property('lastfm.chart_period', next)) return false;
+	if (!try_set_property(chart_period_property(), next)) return false;
 	chart_period = next;
 	ensure_tab_data(active_tab);
 	list_scroll = 0;
@@ -1524,7 +1543,6 @@ function set_chart_period(value) {
 }
 
 var SETTINGS_PANEL_ID = 'lastfm';
-var SETTINGS_PANEL_LABEL = 'Last.fm';
 
 function getMySettings() {
 	var settings = [
@@ -1592,7 +1610,7 @@ function on_notify_data(name, info) {
 	if (SharedThemeProtocol.consume(name, info)) return;
 	if (LastfmCredentialsProtocol.consume(name, info, apply_lastfm_credentials)) return;
 
-	if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, SETTINGS_PANEL_LABEL, getMySettings)) return;
+	if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, PlaybackStatsSource.onlineName(), getMySettings)) return;
 	if (SettingsRegistry.consume(name, info, SETTINGS_PANEL_ID, applyMySetting)) return;
 	if (SettingsRegistry.consume(name, info, 'global', function (id, value) {
 		TrackContext.applySetting(id, value);
@@ -1669,6 +1687,10 @@ TrackContext.requestSync();
 state = STATE.NO_API_KEY;
 LastfmCredentialsProtocol.requestUntilAnswered();
 
-PlaybackStatsSource.onChange(function () { apply_lastfm_credentials(lastfm_creds); });
+PlaybackStatsSource.onChange(function () {
+	chart_period = normalise_period(window.GetProperty(chart_period_property(), ''));
+	apply_lastfm_credentials(lastfm_creds);
+	window.Repaint();
+});
 PlaybackStatsSource.requestSync();
 apply_lastfm_credentials(lastfm_creds);

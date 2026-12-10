@@ -2,6 +2,18 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [1.0.7] - 2026-12-10
+
+### Changed
+
+- With ListenBrainz, the **Last.fm** and **Last.fm Charts** panels now use the same periods as the ListenBrainz website (This week, This month, This year, Last week, Last month, Last year, All time), so the lists match what you see there. Albums are counted the way the website counts them, with all editions of an album together.
+- With ListenBrainz, the Last.fm panel's header and both panels' names in RVG Settings say ListenBrainz.
+
+### Fixed
+
+- **Last.fm Charts** with ListenBrainz showed "HTTP 401" instead of an artist's top tracks and albums, because ListenBrainz now asks for your user token. Enter it under "ListenBrainz user token" in Global settings.
+- After you switched between Last.fm and ListenBrainz, some panels kept using the old one until they were reloaded, and the choice could fall back to Last.fm.
+
 ## [1.0.6] - 2026-12-10
 
 ### Added
