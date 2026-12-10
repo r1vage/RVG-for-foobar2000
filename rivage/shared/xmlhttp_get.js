@@ -1,6 +1,6 @@
 'use strict';
 
-// One GET through ActiveX XMLHTTP, for panels that need to cancel a request or read
+// One request through ActiveX XMLHTTP, for panels that need to cancel a request or read
 // its headers. done(status, body, retryAfter) runs exactly once unless the request
 // is cancelled first; status 0 means it failed or timed out. Returns cancel().
 if (typeof XmlHttpGet === 'undefined') {
@@ -11,6 +11,10 @@ if (typeof XmlHttpGet === 'undefined') {
         function noop() { }
 
         function get(url, headers, timeoutMs, done) {
+            return request('GET', url, headers, null, timeoutMs, done);
+        }
+
+        function request(method, url, headers, payload, timeoutMs, done) {
             var http = null, watchdog = null, finished = false;
 
             // XMLHTTP holds the JS ready-state handler through COM while the closure holds
@@ -41,7 +45,7 @@ if (typeof XmlHttpGet === 'undefined') {
 
             try {
                 http = new ActiveXObject('Microsoft.XMLHTTP');
-                http.open('GET', url, true);
+                http.open(method, url, true);
                 for (var k in headers) { try { http.setRequestHeader(k, headers[k]); } catch (e) { } }
                 http.onreadystatechange = function () {
                     if (!http || http.readyState != 4) return;
@@ -56,13 +60,14 @@ if (typeof XmlHttpGet === 'undefined') {
                     if (http) { try { http.abort(); } catch (e) { } }
                     finish(0, null, '');
                 }, timeoutMs);
-                http.send();
+                if (payload) http.send(payload);
+                else http.send();
             } catch (e) {
                 finish(0, null, '');
             }
             return cancel;
         }
 
-        return { get: get };
+        return { get: get, request: request };
     })();
 }

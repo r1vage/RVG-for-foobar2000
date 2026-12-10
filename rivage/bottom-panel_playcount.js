@@ -146,6 +146,10 @@ function getDisplayedTrack() {
     return TrackContext.getHandle();
 }
 
+function scrobblesLabel() {
+    return PlaybackStatsSource.isListenBrainz() ? "ListenBrainz listens" : "Last.fm scrobbles";
+}
+
 function combinedCardModeValue() {
     if (settings.combinedCardMode === 0) return "local";
     if (settings.combinedCardMode === 1) return "lastfm";
@@ -154,13 +158,13 @@ function combinedCardModeValue() {
 
 function combinedCardTitle() {
     if (settings.combinedCardMode === 0) return "LOCAL PLAY HISTORY";
-    if (settings.combinedCardMode === 1) return "LAST.FM PLAY HISTORY";
+    if (settings.combinedCardMode === 1) return PlaybackStatsSource.onlineName().toUpperCase() + " PLAY HISTORY";
     return "SMART PLAY HISTORY";
 }
 
 function combinedCardSourceLabel() {
     if (settings.combinedCardMode === 0) return "Local playback statistics";
-    if (settings.combinedCardMode === 1) return "Last.fm scrobbles";
+    if (settings.combinedCardMode === 1) return scrobblesLabel();
     return "Combined history";
 }
 
@@ -268,14 +272,14 @@ function getMySettings() {
             choiceValueType: "string",
             choices: [
                 { value: "local", label: "Local playback statistics" },
-                { value: "lastfm", label: "Last.fm scrobbles" },
+                { value: "lastfm", label: scrobblesLabel() },
                 { value: "history", label: "Combined history" }
             ]
         },
         {
             id: "combinedCardRules", label: "Combined card rules", type: "info",
             value: "Local: local play count and dates.\n" +
-                "Last.fm: Last.fm scrobbles and dates.\n" +
+                PlaybackStatsSource.onlineName() + ": " + scrobblesLabel() + " and dates.\n" +
                 "Combined: highest play count, earliest first play, and latest last play across both sources."
         },
         {
@@ -283,7 +287,7 @@ function getMySettings() {
             value: settings.showLocal
         },
         {
-            id: "showLastfm", label: "Show Last.fm card", type: "bool",
+            id: "showLastfm", label: "Show " + PlaybackStatsSource.onlineName() + " card", type: "bool",
             value: settings.showLastfm
         },
         {
@@ -546,7 +550,7 @@ function lastfmPlayedValueForHandle(handle) {
 // Ultimate Playcount has its own Last.fm dates; the other components' fallbacks stay out of it.
 function evaluateLastfmFirstForHandle(handle) {
     var value = validTimestamp(evaluateForHandle(localStatsFormats().lastfm.first, handle));
-    if (value.length || PlaybackStatsSource.isUltimate()) return value;
+    if (value.length || PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz()) return value;
 
     value = validTimestamp(evaluateForHandle(statsTfo.lastfmAdded, handle));
     if (value.length) return value;
@@ -556,7 +560,7 @@ function evaluateLastfmFirstForHandle(handle) {
 
 function evaluateLastfmLastForHandle(handle) {
     var value = validTimestamp(evaluateForHandle(localStatsFormats().lastfm.last, handle));
-    if (value.length || PlaybackStatsSource.isUltimate()) return value;
+    if (value.length || PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz()) return value;
     return evaluateForHandle(statsTfo.lastfmLastLegacy, handle);
 }
 
@@ -742,7 +746,7 @@ function layout() {
 
     if (settings.showLastfm) {
         cards.push({
-            id: "lastfm", label: "LAST.FM", x: x, y: outerPad,
+            id: "lastfm", label: PlaybackStatsSource.onlineName().toUpperCase(), x: x, y: outerPad,
             w: visibleCount === 1 ? availableW : Math.max(0, ww - outerPad - x),
             h: Math.max(0, wh - outerPad * 2)
         });
@@ -865,7 +869,7 @@ function makeTooltip(sourceLabel, values, clickHint) {
 
 function cardSourceLabel(card) {
     if (card.id === "local") return "Playcount";
-    if (card.id === "lastfm") return "Last.fm";
+    if (card.id === "lastfm") return PlaybackStatsSource.onlineName();
     return combinedCardSourceLabel();
 }
 
@@ -1072,7 +1076,7 @@ function on_mouse_rbtn_up(x, y) {
     combinedModeMenu.AppendMenuItem(MF_STRING, MENU_ID.combinedLocal,
         "Local playback statistics");
     combinedModeMenu.AppendMenuItem(MF_STRING, MENU_ID.combinedLastfm,
-        "Last.fm scrobbles");
+        scrobblesLabel());
     combinedModeMenu.AppendMenuItem(MF_STRING, MENU_ID.combinedHistory,
         "Combined history");
     combinedModeMenu.CheckMenuRadioItem(MENU_ID.combinedLocal, MENU_ID.combinedHistory,
@@ -1084,7 +1088,7 @@ function on_mouse_rbtn_up(x, y) {
 
     menu.AppendMenuItem(MF_STRING, MENU_ID.showLocal, "Show local card");
     menu.CheckMenuItem(MENU_ID.showLocal, settings.showLocal);
-    menu.AppendMenuItem(MF_STRING, MENU_ID.showLastfm, "Show Last.fm card");
+    menu.AppendMenuItem(MF_STRING, MENU_ID.showLastfm, "Show " + PlaybackStatsSource.onlineName() + " card");
     menu.CheckMenuItem(MENU_ID.showLastfm, settings.showLastfm);
     menu.AppendMenuSeparator();
 

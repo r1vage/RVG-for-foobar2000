@@ -545,7 +545,7 @@ function CompactPanel() {
         enhanced_lastfm_menu.AppendMenuItem(MF_STRING, 221, 'Collapsed');
         enhanced_lastfm_menu.AppendMenuItem(MF_STRING, 222, 'Hidden');
         enhanced_lastfm_menu.CheckMenuRadioItem(220, 222, selected_lastfm);
-        enhanced_lastfm_menu.AppendTo(menu, MF_STRING, 'Last.fm details');
+        enhanced_lastfm_menu.AppendTo(menu, MF_STRING, PlaybackStatsSource.onlineName() + ' details');
 
         menu.AppendMenuSeparator();
         menu.AppendMenuItem(MF_STRING, 30, 'Accent: ' + RivageUI.copy.labels.rvgBlue);
@@ -809,6 +809,11 @@ function CompactSongInfo(owner) {
         var local;
         var lastfm;
         var resolved;
+        // Under ListenBrainz the %lastfm_...% rows show its fields instead.
+        if (PlaybackStatsSource.isListenBrainz() && field.indexOf('%lastfm_') === 0) {
+            return this.owner.tf('[' + PlaybackStatsSource.onlineFormat(field) + ']') || 'N/A';
+        }
+
         var is_date_field = field == '%lastfm_added%' ||
             field == '%lastfm_first_played%' ||
             field == '%lastfm_last_played%' ||
@@ -823,16 +828,16 @@ function CompactSongInfo(owner) {
 
         if (field == '%added_enhanced%') {
             local = this.owner.tf('[%added%]');
-            lastfm = this.owner.tf('[%lastfm_added%]');
+            lastfm = this.owner.tf('[' + PlaybackStatsSource.onlineFormat('%lastfm_added%') + ']');
             resolved = this.pick_timestamp(local, lastfm, false);
         } else if (field == '%first_played_enhanced%') {
             local = this.owner.tf('[%first_played%]');
-            lastfm = this.owner.tf('[%lastfm_first_played%]') ||
-                this.owner.tf('[%lastfm_added%]');
+            lastfm = this.owner.tf('[' + PlaybackStatsSource.onlineFormat('%lastfm_first_played%') + ']') ||
+                this.owner.tf('[' + PlaybackStatsSource.onlineFormat('%lastfm_added%') + ']');
             resolved = this.pick_timestamp(local, lastfm, false);
         } else if (field == '%last_played_enhanced%') {
             local = this.owner.tf('[%last_played%]');
-            lastfm = this.owner.tf('[%lastfm_last_played%]');
+            lastfm = this.owner.tf('[' + PlaybackStatsSource.onlineFormat('%lastfm_last_played%') + ']');
             resolved = this.pick_timestamp(local, lastfm, true);
         }
 
@@ -840,7 +845,7 @@ function CompactSongInfo(owner) {
     };
 
     this.add_titleformat_row = function (rows, field) {
-        this.add_row(rows, field, this.enhanced_titleformat_value(field));
+        this.add_row(rows, PlaybackStatsSource.onlineFormat(field), this.enhanced_titleformat_value(field));
     };
 
     this.time_field_value = function (field) {
@@ -1186,7 +1191,7 @@ function CompactSongInfo(owner) {
             this.add_card('PLAYBACK STATISTICS', rows, 'stats_left');
         }
 
-        if (object_has_keys(enhanced_stats) && !PlaybackStatsSource.isUltimate()) {
+        if (object_has_keys(enhanced_stats) && !PlaybackStatsSource.isUltimate() && !PlaybackStatsSource.isListenBrainz()) {
             rows = [];
             this.add_row(rows, 'Scrobbled', get_value(enhanced_stats, ['Scrobbled']));
             this.add_row(rows, 'First scrobble', get_value(enhanced_stats, ['First scrobble']) || 'N/A');
@@ -1200,7 +1205,7 @@ function CompactSongInfo(owner) {
             if (rows.length) {
                 this.add_row(rows, 'First scrobble', this.owner.tf('[' + lastfm.first + ']') || 'N/A');
                 this.add_row(rows, 'Last scrobble', this.owner.tf('[' + lastfm.last + ']') || 'N/A');
-                this.add_card('LAST.FM STATISTICS', rows, 'stats_right');
+                this.add_card(PlaybackStatsSource.onlineName().toUpperCase() + ' STATISTICS', rows, 'stats_right');
             }
         }
 
@@ -1218,7 +1223,7 @@ function CompactSongInfo(owner) {
             this.add_titleformat_row(rows, '%added_enhanced%');
             this.add_titleformat_row(rows, '%first_played_enhanced%');
             this.add_titleformat_row(rows, '%last_played_enhanced%');
-            this.add_card('ENHANCED LAST.FM', rows, 'enhanced_lastfm');
+            this.add_card('ENHANCED ' + PlaybackStatsSource.onlineName().toUpperCase(), rows, 'enhanced_lastfm');
         }
 
         this.clamp_scroll();
@@ -1327,7 +1332,7 @@ function CompactSongInfo(owner) {
                 w: Math.max(0, w),
                 h: header_h,
                 text: this.owner.enhanced_lastfm_mode == ENHANCED_LASTFM_COLLAPSED ?
-                    'Expand Enhanced Last.fm' : 'Collapse Enhanced Last.fm',
+                    'Expand Enhanced ' + PlaybackStatsSource.onlineName() : 'Collapse Enhanced ' + PlaybackStatsSource.onlineName(),
                 action: {type: 'toggle_enhanced_lastfm'},
                 card_index: card_index,
                 row_index: -1
@@ -1963,7 +1968,7 @@ function getMySettings() {
               { value: 60000, label: 'Every 60 seconds' }
           ]
         },
-        { id: 'enhancedLastfm', label: 'Last.fm details', type: 'choice',
+        { id: 'enhancedLastfm', label: PlaybackStatsSource.onlineName() + ' details', type: 'choice',
           value: panel.enhanced_lastfm_mode === ENHANCED_LASTFM_HIDDEN ? 'hidden' :
               (panel.enhanced_lastfm_mode === ENHANCED_LASTFM_COLLAPSED ? 'collapsed' : 'expanded'),
           choiceValueType: 'string',

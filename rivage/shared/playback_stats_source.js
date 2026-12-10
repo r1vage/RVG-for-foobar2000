@@ -75,6 +75,17 @@ if (typeof PlaybackStatsSource === 'undefined') {
         if (dataSource !== storedSource) {
             window.SetProperty(PROPERTY_PREFIX + 'Data source', dataSource);
         }
+        // Where the online listening numbers come from: the Last.fm fields and panels, or
+        // ListenBrainz. ListenBrainz needs Ultimate Playcount, which syncs the listens.
+        var SERVICE_LASTFM = 'lastfm';
+        var SERVICE_LISTENBRAINZ = 'listenbrainz';
+        function normaliseService(value) {
+            return value === SERVICE_LISTENBRAINZ && hasUltimate ? SERVICE_LISTENBRAINZ : SERVICE_LASTFM;
+        }
+        var onlineService = normaliseService(window.GetProperty(PROPERTY_PREFIX + 'Online service', SERVICE_LASTFM));
+        var listenbrainzUser = String(window.GetProperty(PROPERTY_PREFIX + 'ListenBrainz user', ''));
+        function isListenBrainz() { return onlineService === SERVICE_LISTENBRAINZ; }
+
         var changeListeners = [];
 
         function notifyChangeListeners() {
@@ -91,6 +102,22 @@ if (typeof PlaybackStatsSource === 'undefined') {
                 upcPrefix = value;
                 FIELDS[SOURCE_ULTIMATE] = prefixedFields(upcPrefix);
                 if (dataSource === SOURCE_ULTIMATE) notifyChangeListeners();
+                return true;
+            }
+            if (id === 'statsOnlineService') {
+                value = normaliseService(value);
+                if (value === onlineService) return true;
+                window.SetProperty(PROPERTY_PREFIX + 'Online service', value);
+                onlineService = value;
+                notifyChangeListeners();
+                return true;
+            }
+            if (id === 'statsListenBrainzUser') {
+                value = String(value === undefined || value === null ? '' : value).replace(/^\s+|\s+$/g, '');
+                if (value === listenbrainzUser) return true;
+                window.SetProperty(PROPERTY_PREFIX + 'ListenBrainz user', value);
+                listenbrainzUser = value;
+                if (isListenBrainz()) notifyChangeListeners();
                 return true;
             }
             if (id !== 'statsDataSource') return false;
@@ -126,6 +153,24 @@ if (typeof PlaybackStatsSource === 'undefined') {
                 : 'Install foo_ultimate_playcount or foo_playcount_2003 for more choices.';
             if (!hasUltimate) return [entry];
             return [entry, {
+                id: 'statsOnlineService',
+                label: 'Online listening statistics',
+                type: 'choice',
+                value: onlineService,
+                choiceValueType: 'string',
+                choices: [
+                    { value: SERVICE_LASTFM, label: 'Last.fm' },
+                    { value: SERVICE_LISTENBRAINZ, label: 'ListenBrainz' }
+                ],
+                hint: 'ListenBrainz needs Ultimate Playcount 0.15.0 or newer, which fetches your listens and loved tracks. ' +
+                    'Enter your user name there too, and your user token to send Love and Unlove.'
+            }, {
+                id: 'statsListenBrainzUser',
+                label: 'ListenBrainz username',
+                type: 'string',
+                value: listenbrainzUser,
+                hint: 'Used by the online panels when ListenBrainz is selected.'
+            }, {
                 id: 'statsUpcPrefix',
                 label: 'Ultimate Playcount field prefix',
                 type: 'string',
@@ -172,7 +217,10 @@ if (typeof PlaybackStatsSource === 'undefined') {
             if (dataSource !== SOURCE_ULTIMATE) fields.push('%lfm_loved%');
             fields.push('%lfm_love%', '%smp_loved%'); // %lfm_love%: foo_scrobble 2.x
             if (dataSource !== SOURCE_ULTIMATE) fields.push('%lastfm_loved%');
-            return fields;
+            if (!isListenBrainz()) return fields;
+            // Under ListenBrainz the heart follows ListenBrainz alone: a mark kept on this computer
+            // would stay lit after an unlove made elsewhere.
+            return ['%' + upcPrefix + 'listenbrainz_loved%'];
         }
 
         function isLovedValue(value) {
@@ -182,7 +230,8 @@ if (typeof PlaybackStatsSource === 'undefined') {
         }
 
         function broadcast() {
-            try { window.NotifyOthers(UPDATE, { dataSource: dataSource, upcPrefix: upcPrefix }); } catch (e) { reportFailure('the playback stats update could not be broadcast', e); }
+            try { window.NotifyOthers(UPDATE, { dataSource: dataSource, upcPrefix: upcPrefix,
+                onlineService: onlineService, listenbrainzUser: listenbrainzUser }); } catch (e) { reportFailure('the playback stats update could not be broadcast', e); }
         }
 
         function requestSync() {
@@ -199,6 +248,8 @@ if (typeof PlaybackStatsSource === 'undefined') {
                 if (!isAuthority && info && typeof info === 'object') {
                     if (info.upcPrefix !== undefined) applyLocally('statsUpcPrefix', info.upcPrefix);
                     applyLocally('statsDataSource', info.dataSource);
+                    if (info.listenbrainzUser !== undefined) applyLocally('statsListenBrainzUser', info.listenbrainzUser);
+                    if (info.onlineService !== undefined) applyLocally('statsOnlineService', info.onlineService);
                 }
                 return true;
             }
@@ -213,6 +264,20 @@ if (typeof PlaybackStatsSource === 'undefined') {
             name2003: name2003,
             prefix2003: prefix2003,
             tf2003: tf2003,
+            upcPrefix: function () { return upcPrefix; },
+            isListenBrainz: isListenBrainz,
+            listenbrainzUser: function () { return listenbrainzUser; },
+            // 'Last.fm' or 'ListenBrainz', for labels.
+            onlineName: function () { return isListenBrainz() ? 'ListenBrainz' : 'Last.fm'; },
+            // The online source's version of a %lastfm_...% title-format string.
+            onlineFormat: function (format) {
+                if (!isListenBrainz()) return format;
+                return String(format)
+                    .replace(/%lastfm_(?:play_count|playcount)%/g, '%' + upcPrefix + 'listenbrainz_playcount%')
+                    .replace(/%lastfm_added%/g, '%' + upcPrefix + 'listenbrainz_first_played%')
+                    .replace(/%lastfm_(first_played|last_played|played_times_js|played_times|loved)%/g,
+                        '%' + upcPrefix + 'listenbrainz_$1%');
+            },
             setRating2003: setRating2003,
             lovedFields: lovedFields,
             isLovedValue: isLovedValue,
@@ -228,7 +293,10 @@ if (typeof PlaybackStatsSource === 'undefined') {
             fields: function () {
                 var f = FIELDS[dataSource] || FIELDS[SOURCE_FOO_PLAYCOUNT];
                 var ultimate = dataSource === SOURCE_ULTIMATE;
-                var lastfm = ultimate ? {
+                var lb = '%' + upcPrefix + 'listenbrainz_';
+                var lastfm = isListenBrainz() ? {
+                    plays: lb + 'playcount%', first: lb + 'first_played%', last: lb + 'last_played%'
+                } : ultimate ? {
                     plays: '%' + upcPrefix + 'lastfm_playcount%',
                     first: '%' + upcPrefix + 'lastfm_first_played%',
                     last: '%' + upcPrefix + 'lastfm_last_played%'
@@ -238,12 +306,12 @@ if (typeof PlaybackStatsSource === 'undefined') {
                     last: '%lastfm_last_played%'
                 };
                 return {
-                    source: ultimate ? dataSource + ':' + upcPrefix : dataSource,
+                    source: (ultimate ? dataSource + ':' + upcPrefix : dataSource) + ':' + onlineService + ':' + upcPrefix,
                     plays: f.plays, first: f.first, last: f.last, added: f.added, rating: f.rating,
                     lastfm: lastfm,
                     history: {
                         plays: lastfm.plays,
-                        last: ultimate ? lastfm.last : '$if2(%lastfm_last_played%,$if2(%last_scrobble%,%last.fm last scrobble%))',
+                        last: ultimate || isListenBrainz() ? lastfm.last : '$if2(%lastfm_last_played%,$if2(%last_scrobble%,%last.fm last scrobble%))',
                         enhancedLast: isPlaycount2003() ? '' : '%last_played_enhanced%'
                     }
                 };

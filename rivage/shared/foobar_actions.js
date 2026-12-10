@@ -53,8 +53,12 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
     var lovedFormatters = {};
 
     // The loved functions below need PlaybackStatsSource, which every panel using them loads.
-    function ultimateLoveCommand(love) {
-        return PlaybackStatsSource.isUltimate() ? PlaybackStatsSource.name2003() + "/" + (love ? "Love" : "Unlove") : "";
+    // Candidates, first one that runs wins. Under Last.fm the mark stays on this computer, so
+    // nothing reaches ListenBrainz (older Ultimate Playcount has only the plain command).
+    function ultimateLoveCommands(love) {
+        var plain = "Ultimate Playcount/" + (love ? "Love" : "Unlove");
+        if (PlaybackStatsSource.isListenBrainz()) return [plain];
+        return PlaybackStatsSource.isUltimate() ? [plain + " (this computer only)", plain] : [];
     }
 
     function optionTitle(options) {
@@ -242,15 +246,19 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         // Evaluate and act on the same snapshot so a track change cannot flip the command.
         wasLoved = evaluateLovedHandle(metadb);
         commands = wasLoved ? COMMANDS.lastfmUnlove : COMMANDS.lastfmLove;
-        ok = tryContextCommands(commands, metadb, options);
+        // Under ListenBrainz, Ultimate Playcount's Love / Unlove (below) is the whole job:
+        // it sends the mark to ListenBrainz when a user token is set there.
+        ok = !PlaybackStatsSource.isListenBrainz() && tryContextCommands(commands, metadb, options);
         // Keep Ultimate Playcount's own mark in step, so the Playlist hearts agree.
-        if (ultimateLoveCommand(!wasLoved) && tryContextCommands([ultimateLoveCommand(!wasLoved)], metadb, options)) ok = true;
+        if (tryContextCommands(ultimateLoveCommands(!wasLoved), metadb, options)) ok = true;
 
         if (!ok) {
             showPopup(
-                "Could not find the Last.fm love/unlove context command.\n\n" +
-                "Install and authorise Last.fm Playcount Sync, then check the shared command labels in shared\\foobar_actions.js.\n\n" +
-                "Preferences path:\nFile > Preferences > Tools > Last.fm Playcount Sync",
+                PlaybackStatsSource.isListenBrainz()
+                    ? "Could not run Ultimate Playcount's Love / Unlove command. Check that foo_ultimate_playcount is installed."
+                    : "Could not find the Last.fm love/unlove context command.\n\n" +
+                    "Install and authorise Last.fm Playcount Sync, then check the shared command labels in shared\\foobar_actions.js.\n\n" +
+                    "Preferences path:\nFile > Preferences > Tools > Last.fm Playcount Sync",
                 options
             );
             return { ok: false, loved: wasLoved, metadb: metadb, noTarget: false };
@@ -261,6 +269,12 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
     }
 
     function openLastfmPreferences(options) {
+        if (typeof PlaybackStatsSource !== "undefined" && PlaybackStatsSource.isListenBrainz()) {
+            showPopup("ListenBrainz is set up in:\n\nFile > Preferences > Tools > Ultimate Playcount > ListenBrainz\n\n" +
+                "Enter your user name, and your user token to send Love / Unlove.", options);
+            try { fb.ShowPreferences(); } catch (e) { reportFailure('Preferences could not be opened', e); }
+            return;
+        }
         showPopup(
             "Authorise Last.fm in:\n\nFile > Preferences > Tools > Last.fm Playcount Sync\n\n" +
             "Enter your username, click Authorise, grant access in the browser, then confirm the foobar2000 dialog.",
@@ -273,6 +287,9 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
     }
 
     function importLastfmLovedTracks(options) {
+        if (typeof PlaybackStatsSource !== "undefined" && PlaybackStatsSource.isListenBrainz()) {
+            return runMain("Library/Ultimate Playcount/Import loved tracks from ListenBrainz...", options);
+        }
         var ok = runMain(COMMANDS.lastfmImportLoved, options);
         if (!ok) {
             showPopup(
@@ -294,6 +311,7 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
 
     return Object.freeze({
         COMMANDS: COMMANDS,
+        ultimateLoveCommands: ultimateLoveCommands,
         getSelectedPlaylistHandles: getSelectedPlaylistHandles,
         getHandleList: getHandleList,
         getTargetHandles: getTargetHandles,

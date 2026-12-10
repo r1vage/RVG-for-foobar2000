@@ -40,6 +40,7 @@ const PROP_CUSTOM_BACKGROUND = '2K3.PANEL.COLOURS.CUSTOM.BACKGROUND';
 const PROP_ART_ASPECT = '2K3.ARTREADER.ASPECT';
 const PROP_ART_ID = '2K3.ARTREADER.ID';
 const PROP_ACCENT_BORDER = 'RIVAGE.ALBUMART.ACCENT_BORDER';
+const PROP_COVER_SHADOW = 'RIVAGE.ALBUMART.COVER_SHADOW';
 
 function clampInt(value, minimum, maximum, fallback) {
 	value = Number(value);
@@ -70,6 +71,7 @@ if (!Number.isFinite(customBackground)) customBackground = RivageUI.rgb(0, 0, 0)
 let artAspect = clampInt(window.GetProperty(PROP_ART_ASPECT, ASPECT_CROP), 0, 3, ASPECT_CROP);
 let artId = clampInt(window.GetProperty(PROP_ART_ID, 0), 0, 4, 0);
 let accentBorderEnabled = !!window.GetProperty(PROP_ACCENT_BORDER, false);
+let coverShadowEnabled = !!window.GetProperty(PROP_COVER_SHADOW, false);
 let metadb = null;
 
 const albumart = {
@@ -262,11 +264,41 @@ function drawAlbumImage(gr, img, x, y, w, h, aspect, border) {
 		y += Math.round((h - drawH) / 2);
 		w = drawW;
 		h = drawH;
+		drawArtShadow(gr, x, y, w, h);
 		gr.DrawImage(img, x, y, w, h, 0, 0, img.Width, img.Height, 0, 255);
 	}
 
 	if (border) gr.DrawRect(x, y, w - 1, h - 1, 1, border);
 	return { x: x, y: y, w: w, h: h };
+}
+
+// Soft drop shadow, built once per drawn size. Centre mode only: Crop and
+// Stretch fill the panel, leaving no room to show it.
+let artShadow = null;
+let artShadowKey = '';
+
+function drawArtShadow(gr, x, y, w, h) {
+	if (!coverShadowEnabled || w < 2 || h < 2) return;
+	const pad = scale(6);
+	const key = w + '|' + h + '|' + pad;
+	if (key !== artShadowKey) {
+		artShadowKey = key;
+		artShadow = null;
+		try {
+			const canvas = gdi.CreateImage(w + pad * 2, h + pad * 2);
+			const g = canvas.GetGraphics();
+			g.FillSolidRect(pad, pad, w, h, 0x66000000);
+			canvas.ReleaseGraphics(g);
+			canvas.StackBlur(Math.max(2, Math.round(pad * 0.75)));
+			artShadow = canvas;
+		} catch (e) {
+			reportFailure('the artwork shadow could not be built', e);
+		}
+	}
+	if (artShadow) {
+		gr.DrawImage(artShadow, x - pad, y - pad + Math.round(pad / 3), artShadow.Width, artShadow.Height,
+			0, 0, artShadow.Width, artShadow.Height);
+	}
 }
 
 let artRect = null;
@@ -292,6 +324,15 @@ function setAccentBorder(value) {
 	if (value === accentBorderEnabled) return false;
 	setProperty(PROP_ACCENT_BORDER, value);
 	accentBorderEnabled = value;
+	repaintAlbumArtArea();
+	return true;
+}
+
+function setCoverShadow(value) {
+	value = !!value;
+	if (value === coverShadowEnabled) return false;
+	setProperty(PROP_COVER_SHADOW, value);
+	coverShadowEnabled = value;
 	repaintAlbumArtArea();
 	return true;
 }
@@ -450,11 +491,16 @@ const SETTINGS_PANEL_ID = 'albumart';
 const SETTINGS_PANEL_LABEL = 'Album artwork';
 
 function getMySettings() {
-	return [{ id: 'accentBorder', label: 'Show accent border', type: 'bool', value: accentBorderEnabled }];
+	return [
+		{ id: 'accentBorder', label: 'Show accent border', type: 'bool', value: accentBorderEnabled },
+		{ id: 'coverShadow', label: 'Soft shadow under artwork', type: 'bool', value: coverShadowEnabled,
+			hint: 'Shows with the Centre layout, where the artwork leaves room around it.' }
+	];
 }
 
 function applyMySetting(settingId, value) {
 	if (settingId === 'accentBorder') setAccentBorder(value);
+	else if (settingId === 'coverShadow') setCoverShadow(value);
 }
 
 function on_notify_data(name, info) {

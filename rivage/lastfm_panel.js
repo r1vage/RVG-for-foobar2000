@@ -13,6 +13,8 @@ include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\lastfm_credentials_protocol
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\visible_paint_work.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\mica_backdrop.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\xmlhttp_get.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\playback_stats_source.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\listenbrainz_api.js');
 
 window.DefineScript('RVG Last.fm', { author: 'RivaGe', version: '2.9.0', features: { drag_n_drop: false } });
 
@@ -236,6 +238,7 @@ function refresh_layout_metrics() {
 var STATE = { NO_TRACK: 0, LOADING: 1, READY: 2, ERROR: 3, NO_USER: 4, NO_API_KEY: 5 };
 var state = STATE.NO_TRACK;
 var np = ['', '', '']; // artist / album / title
+var np_handle = null;
 var username = '';
 var D = null;
 function blank_data() {
@@ -300,8 +303,18 @@ function reset_list_cache() {
 	cancel_requests('list');
 	list_cache = {};
 }
-function url_artist(a) { return 'https://www.last.fm/music/' + encodeURIComponent(a); }
-function url_album(a, al) { return url_artist(a) + '/' + encodeURIComponent(al); }
+function url_artist(a) {
+	return PlaybackStatsSource.isListenBrainz() ? ListenBrainzApi.artistUrl(a) : 'https://www.last.fm/music/' + encodeURIComponent(a);
+}
+function url_album(a, al) {
+	return PlaybackStatsSource.isListenBrainz() ? ListenBrainzApi.albumUrl(a, al) : url_artist(a) + '/' + encodeURIComponent(al);
+}
+function url_track(a, t) {
+	return PlaybackStatsSource.isListenBrainz() ? ListenBrainzApi.trackUrl(a, t) : url_artist(a) + '/_/' + encodeURIComponent(t);
+}
+function url_tag(t) {
+	return PlaybackStatsSource.isListenBrainz() ? ListenBrainzApi.tagUrl(t) : 'https://www.last.fm/tag/' + encodeURIComponent(t);
+}
 function arr_of(x) { if (!x) return []; return (x instanceof Array) ? x : [x]; }
 
 var PARSERS = {
@@ -440,6 +453,15 @@ function invalidate_track_requests() {
 	cancel_requests('track');
 }
 function api(method, params, token, done) {
+	if (PlaybackStatsSource.isListenBrainz()) {
+		var handle = np_handle;
+		ListenBrainzApi.request(method, params, handle, function (json) {
+			if (!script_active || !PlaybackStatsSource.isListenBrainz()) return;
+			if (token !== null && token !== undefined && token != request_token) return;
+			done(json && json.error ? null : json);
+		});
+		return;
+	}
 	var url = BASE_URL + API_KEY + '&method=' + method;
 	for (var k in params) {
 		if (params[k] === undefined || params[k] === null) continue;
@@ -593,6 +615,7 @@ function settle(token) {
 
 function read_handle(handle) {
 	if (!handle) return false;
+	np_handle = handle;
 	np = [
 		fb.TitleFormat('%artist%').EvalWithMetadb(handle),
 		fb.TitleFormat('%album%').EvalWithMetadb(handle),
@@ -785,7 +808,7 @@ function eyebrow(gr, text, x, y, w) {
 }
 function draw_chips(gr, items, id_prefix, url_fn, x0, y, max_x, meta_fn) {
 	if (!items || !items.length) {
-		write(gr, 'No Last.fm data available', f_body, col.on_surface_var, x0, y + Y_OFFSET, max_x - x0, lh(f_body));
+		write(gr, 'No ' + PlaybackStatsSource.onlineName() + ' data available', f_body, col.on_surface_var, x0, y + Y_OFFSET, max_x - x0, lh(f_body));
 		return lh(f_body);
 	}
 	var chip_h = lh(f_body) + zoom(4, g_dpi);
@@ -880,7 +903,7 @@ function draw_list_column(gr, items, id_prefix, x0, y, w, two_line, scroll_off, 
 		return lh(f_body);
 	}
 	if (!items.length) {
-		write(gr, 'No Last.fm data available', f_body, col.on_surface_var, x0, y + Y_OFFSET, w, lh(f_body));
+		write(gr, 'No ' + PlaybackStatsSource.onlineName() + ' data available', f_body, col.on_surface_var, x0, y + Y_OFFSET, w, lh(f_body));
 		return lh(f_body);
 	}
 	var rank_w = zoom(22, g_dpi);
@@ -1096,13 +1119,13 @@ var SECTIONS = {
 			var top = cy + eb_h;
 			var ly = top;
 			ly += draw_link_row(g, 'Artist', ctx.a_name, 'l_artist',
-				'https://www.last.fm/music/' + encodeURIComponent(ctx.a_name), inner_l, ly, inner_l + left_w,
+				url_artist(ctx.a_name), inner_l, ly, inner_l + left_w,
 				{ type: 'artist', artist: ctx.a_name });
 			ly += draw_link_row(g, 'Album', ctx.al_name, 'l_album',
-				'https://www.last.fm/music/' + encodeURIComponent(ctx.a_name) + '/' + encodeURIComponent(ctx.al_name), inner_l, ly, inner_l + left_w,
+				url_album(ctx.a_name, ctx.al_name), inner_l, ly, inner_l + left_w,
 				{ type: 'album', artist: ctx.a_name, album: ctx.al_name });
 			ly += draw_link_row(g, 'Track', ctx.t_name, 'l_track',
-				'https://www.last.fm/music/' + encodeURIComponent(ctx.a_name) + '/_/' + encodeURIComponent(ctx.t_name), inner_l, ly, inner_l + left_w,
+				url_track(ctx.a_name, ctx.t_name), inner_l, ly, inner_l + left_w,
 				{ type: 'track', artist: ctx.a_name, album: ctx.al_name, title: ctx.t_name });
 			var ry = top;
 			if (!two_col) {
@@ -1120,7 +1143,7 @@ var SECTIONS = {
 		return draw_card(gr, y, function (g, cy) {
 			cy += eyebrow(g, 'Artist tags', lm + pad, cy, content_w() - pad * 2);
 			cy += draw_chips(g, D.artist.tags, 'tag',
-				function (t) { return 'https://www.last.fm/tag/' + encodeURIComponent(t); },
+				function (t) { return url_tag(t); },
 				lm + pad, cy, lm + content_w() - pad);
 			return cy;
 		});
@@ -1129,7 +1152,7 @@ var SECTIONS = {
 		return draw_card(gr, y, function (g, cy) {
 			cy += eyebrow(g, 'Similar artists', lm + pad, cy, content_w() - pad * 2);
 			cy += draw_chips(g, D.artist.similar, 'sim',
-				function (a) { return 'https://www.last.fm/music/' + encodeURIComponent(a); },
+				function (a) { return url_artist(a); },
 				lm + pad, cy, lm + content_w() - pad,
 				function (a) { return { type: 'artist', artist: a }; });
 			return cy;
@@ -1239,7 +1262,7 @@ function on_paint(gr) {
 		return;
 	}
 	if (state == STATE.NO_USER) {
-		centre(gr, 'Set your Last.fm username in Global settings.', f_body, col.on_surface_var);
+		centre(gr, 'Set your ' + PlaybackStatsSource.onlineName() + ' username in Global settings.', f_body, col.on_surface_var);
 		return;
 	}
 	if (state == STATE.NO_TRACK) {
@@ -1247,11 +1270,11 @@ function on_paint(gr) {
 		return;
 	}
 	if (state == STATE.LOADING) {
-		centre(gr, 'Loading Last.fm data...', f_body, col.on_surface_var);
+		centre(gr, 'Loading ' + PlaybackStatsSource.onlineName() + ' data...', f_body, col.on_surface_var);
 		return;
 	}
 	if (state == STATE.ERROR) {
-		centre(gr, np[0] + '\n' + np[2] + '\n\nCouldn\u2019t reach Last.fm - check your connection or API key.', f_body, col.on_surface_var);
+		centre(gr, np[0] + '\n' + np[2] + '\n\nCouldn\u2019t reach ' + PlaybackStatsSource.onlineName() + ' - check your connection or account settings.', f_body, col.on_surface_var);
 		return;
 	}
 	var y = tm;
@@ -1280,7 +1303,7 @@ function on_paint(gr) {
 	write(gr, uname, f_headline, user_hot ? col.primary : col.on_surface, ux, hy, hx1 - pad - ux, lh(f_headline),
 		DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 	add_link('user', ux, hy - Y_OFFSET, Math.min(text_w(uname, f_headline), hx1 - pad - ux), lh(f_headline),
-		'https://www.last.fm/user/' + encodeURIComponent(uname));
+		PlaybackStatsSource.isListenBrainz() ? ListenBrainzApi.userUrl(uname) : 'https://www.last.fm/user/' + encodeURIComponent(uname));
 	hy += lh(f_headline);
 write(
     gr,
@@ -1375,12 +1398,12 @@ function show_menu(x, y, context_link) {
 	var accent = window.CreatePopupMenu();
 	var library_state = null;
 	if (context_link && context_link.meta) {
-		library_state = RivageLibraryActions.append(menu, context_link.meta, { separator: false, webLabel: 'Open on Last.fm' });
+		library_state = RivageLibraryActions.append(menu, context_link.meta, { separator: false, webLabel: 'Open on ' + PlaybackStatsSource.onlineName() });
 		menu.AppendMenuSeparator();
 	}
 	var SEC_BASE = 1000, SEC_STRIDE = 10;
 	if (API_KEY && opt_username) {
-		menu.AppendMenuItem(MF_STRING, 1, 'Refresh Last.fm data');
+		menu.AppendMenuItem(MF_STRING, 1, 'Refresh ' + PlaybackStatsSource.onlineName() + ' data');
 		menu.AppendMenuItem(MF_SEPARATOR, 0, '');
 		var trackChoices = TrackContext.getOverrideChoices();
 		follow.AppendMenuItem(GetMenuFlags(true, opt_track_context == TrackContext.MODE_GLOBAL), 2, trackChoices[0].label);
@@ -1409,7 +1432,7 @@ function show_menu(x, y, context_link) {
 		appearance.AppendMenuItem(GetMenuFlags(true, opt_blur_bg), 9, 'Use blurred local artwork as background');
 		appearance.AppendTo(menu, MF_STRING, 'Appearance');
 	} else {
-		menu.AppendMenuItem(MF_GRAYED, 0, 'Add Last.fm credentials in Global settings');
+		menu.AppendMenuItem(MF_GRAYED, 0, 'Add ' + PlaybackStatsSource.onlineName() + ' details in Global settings');
 	}
 	var idx = menu.TrackPopupMenu(x, y);
 	if (RivageLibraryActions.handle(library_state, idx)) return;
@@ -1547,7 +1570,11 @@ function applyMySetting(settingId, value) {
 	}
 }
 
+var lastfm_creds = { apiKey: '', username: '' };
 function apply_lastfm_credentials(creds) {
+	lastfm_creds = creds;
+	// ListenBrainz needs only a user name; the placeholder key keeps the checks below as they are.
+	if (PlaybackStatsSource.isListenBrainz()) creds = { apiKey: 'listenbrainz', username: PlaybackStatsSource.listenbrainzUser() };
 	if (creds.apiKey === API_KEY && creds.username === opt_username) return;
 	invalidate_track_requests();
 	reset_list_cache();
@@ -1567,7 +1594,11 @@ function on_notify_data(name, info) {
 
 	if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, SETTINGS_PANEL_LABEL, getMySettings)) return;
 	if (SettingsRegistry.consume(name, info, SETTINGS_PANEL_ID, applyMySetting)) return;
-	if (SettingsRegistry.consume(name, info, 'global', TrackContext.applySetting)) return;
+	if (SettingsRegistry.consume(name, info, 'global', function (id, value) {
+		TrackContext.applySetting(id, value);
+		PlaybackStatsSource.applySetting(id, value);
+	})) return;
+	if (PlaybackStatsSource.onNotifyData(name, info, false)) return;
 	if (TrackContext.onNotifyData(name, info, false)) return;
 
 	if (name != SHARED_ALBUM_ACCENT_UPDATE || !SharedAccentProtocol.isColour(info)) return;
@@ -1637,3 +1668,7 @@ TrackContext.onChange(schedule_refresh);
 TrackContext.requestSync();
 state = STATE.NO_API_KEY;
 LastfmCredentialsProtocol.requestUntilAnswered();
+
+PlaybackStatsSource.onChange(function () { apply_lastfm_credentials(lastfm_creds); });
+PlaybackStatsSource.requestSync();
+apply_lastfm_credentials(lastfm_creds);

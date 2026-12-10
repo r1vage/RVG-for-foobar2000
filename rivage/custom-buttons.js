@@ -2481,8 +2481,8 @@ function showLastfmToolsMenu(x, y) {
     var menu = window.CreatePopupMenu();
     var picked, loved;
     var canCheck = hasLovedTarget();
-    menu.AppendMenuItem(MF_STRING, 1, "Last.fm account and authorisation\u2026");
-    menu.AppendMenuItem(MF_STRING, 2, "Import Last.fm loved tracks");
+    menu.AppendMenuItem(MF_STRING, 1, PlaybackStatsSource.onlineName() + " account\u2026");
+    menu.AppendMenuItem(MF_STRING, 2, "Import " + PlaybackStatsSource.onlineName() + " loved tracks");
     menu.AppendMenuItem(MF_STRING, 3, "Show loved tracks");
     menu.AppendMenuItem(canCheck ? MF_STRING : (MF_GRAYED | MF_DISABLED), 4, "Refresh loved status");
 
@@ -2498,7 +2498,7 @@ function showLastfmToolsMenu(x, y) {
     case 4:
         if (!canCheck) return false;
         loved = RivageCommands.evaluateLoved(currentContextHandle());
-        showPopup(loved ? "Current track is loved on Last.fm." : "Current track is not marked loved on Last.fm.");
+        showPopup(loved ? "Current track is loved on " + PlaybackStatsSource.onlineName() + "." : "Current track is not marked loved on " + PlaybackStatsSource.onlineName() + ".");
         return true;
     }
     return false;

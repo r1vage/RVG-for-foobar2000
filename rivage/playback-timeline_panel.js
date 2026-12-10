@@ -200,12 +200,16 @@ function normaliseHistoryMode(value) {
     return value === HistoryMode.LOCAL ? HistoryMode.LOCAL : HistoryMode.LASTFM;
 }
 
+function onlineScrobbles() {
+    return PlaybackStatsSource.isListenBrainz() ? 'ListenBrainz listens' : 'Last.fm scrobbles';
+}
+
 function historySourceLabel() {
-    return settings.historyMode === HistoryMode.LOCAL ? 'Local listens' : 'Last.fm scrobbles';
+    return settings.historyMode === HistoryMode.LOCAL ? 'Local listens' : onlineScrobbles();
 }
 
 function historyFieldName() {
-    return settings.historyMode === HistoryMode.LOCAL ? '%played_times%' : '%lastfm_played_times%';
+    return settings.historyMode === HistoryMode.LOCAL ? '%played_times%' : PlaybackStatsSource.onlineFormat('%lastfm_played_times%');
 }
 
 var RangeStart = {
@@ -334,7 +338,7 @@ function getMySettings() {
             value: settings.historyMode, choiceValueType: 'string',
             choices: [
                 { value: HistoryMode.LOCAL, label: 'Local listens' },
-                { value: HistoryMode.LASTFM, label: 'Last.fm scrobbles' }
+                { value: HistoryMode.LASTFM, label: onlineScrobbles() }
             ],
             section: 'Data'
         },
@@ -352,7 +356,7 @@ function getMySettings() {
         {
             id: 'enhancedPlaybackStatsInfo', label: 'Data source', type: 'info',
             value: 'Uses Enhanced Playback Statistics (foo_enhanced_playcount).\n' +
-                'Local listens read %played_times%; Last.fm scrobbles read %lastfm_played_times%.',
+                'Local listens read %played_times%; ' + onlineScrobbles() + ' read ' + PlaybackStatsSource.onlineFormat('%lastfm_played_times%') + '.',
             section: 'Data'
         },
         {
@@ -485,7 +489,11 @@ function applyMySetting(settingId, value) {
 
 
 var tfoPlayedTimes = fb.TitleFormat('%played_times%');
-var tfoLastfmPlayedTimes = fb.TitleFormat('%lastfm_played_times%');
+var onlineTfo = {};
+function onlinePlayedTimesTfo() {
+    var format = PlaybackStatsSource.onlineFormat('%lastfm_played_times%');
+    return onlineTfo[format] || (onlineTfo[format] = fb.TitleFormat(format));
+}
 var tfoAdded = fb.TitleFormat('%added%');
 var tfoLastfmAdded = fb.TitleFormat('%lastfm_added%');
 var tfoTitle = fb.TitleFormat('$if2(%title%,Unknown title)');
@@ -529,7 +537,7 @@ function buildModelFromCurrentContext() {
     if (handle) {
         title = safeEval(tfoTitle, handle) || 'Unknown title';
         artist = safeEval(tfoArtist, handle);
-        sourceRaw = safeEval(settings.historyMode === HistoryMode.LOCAL ? tfoPlayedTimes : tfoLastfmPlayedTimes, handle);
+        sourceRaw = safeEval(settings.historyMode === HistoryMode.LOCAL ? tfoPlayedTimes : onlinePlayedTimesTfo(), handle);
         events = parsePlayedTimes(sourceRaw);
         // Only the Date added range mode reads it, so the extra evaluations stay off the default path.
         if (settings.rangeStart === RangeStart.DATE_ADDED) added = resolveAddedTime(handle);
@@ -557,7 +565,7 @@ function buildModelFromCurrentContext() {
             model.emptyReason = sourceField + ' is not available for this track.';
         } else {
             model.emptyReason = 'This track has no valid ' +
-                (settings.historyMode === HistoryMode.LOCAL ? 'local' : 'Last.fm') +
+                (settings.historyMode === HistoryMode.LOCAL ? 'local' : PlaybackStatsSource.onlineName()) +
                 ' listen timestamps.';
         }
     }
@@ -1211,7 +1219,7 @@ function paintEmptyState(gr) {
     if (layout.chart.w <= 0 || layout.chart.h <= 0) return;
 
     var heading = settings.historyMode === HistoryMode.LOCAL ?
-        'No local listen timestamps' : 'No Last.fm listen timestamps';
+        'No local listen timestamps' : 'No ' + PlaybackStatsSource.onlineName() + ' listen timestamps';
     var reason = model.emptyReason || 'No listens are available.';
     var y = layout.chart.y + Math.max(scaleUi(18), Math.floor(layout.chart.h * 0.33));
 

@@ -106,7 +106,10 @@ if (typeof RivageListeningIndex === 'undefined') {
         }
 
         function playedTimesField(source) {
-            return source === SOURCE_LASTFM ? '%lastfm_played_times_js%' : '%played_times_js%';
+            if (source !== SOURCE_LASTFM) return '%played_times_js%';
+            // The online source: Last.fm's scrobbles, or ListenBrainz's listens when that is selected.
+            return typeof PlaybackStatsSource === 'undefined' ? '%lastfm_played_times_js%'
+                : PlaybackStatsSource.onlineFormat('%lastfm_played_times_js%');
         }
 
         // Local calendar day, as a sortable number (20260925), so the heatmap and

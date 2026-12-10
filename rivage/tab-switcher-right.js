@@ -2373,7 +2373,9 @@ function runHealth() {
     healthResult = RivageHealth.run({
         lastfmApiKey: lastfmApiKey,
         lastfmUsername: lastfmUsername,
-        statsSourceIs2003: PlaybackStatsSource.isPlaycount2003()
+        statsSourceIs2003: PlaybackStatsSource.isPlaycount2003(),
+        listenbrainz: PlaybackStatsSource.isListenBrainz(),
+        listenbrainzUsername: PlaybackStatsSource.listenbrainzUser()
     });
     return healthResult;
 }

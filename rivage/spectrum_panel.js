@@ -136,6 +136,9 @@ var DEFAULTS = {
     bandPick: 'max',
     spectralSmooth: 1,
     nativeAnalysis: false,
+    fftWindow: 'nuttall4b',
+    fftWindowMs: 0,
+    fftRateDivisor: 1,
 
     // Ballistics
     fps: 30,
@@ -202,6 +205,9 @@ var PROPERTY_NAMES = {
     bandPick: 'Bin aggregation',
     spectralSmooth: 'Neighbour smoothing',
     nativeAnalysis: 'JSplitter native analysis',
+    fftWindow: 'Native FFT window',
+    fftWindowMs: 'Native analysis length ms',
+    fftRateDivisor: 'Native FFT rate divisor',
 
     fps: 'Refresh rate fps',
     attack: 'Attack',
@@ -401,6 +407,25 @@ var BAND_PICK_CHOICES = [
     { value: 'rms', label: 'RMS' }
 ];
 
+// Native analysis only (JSplitter 4.4.6+ Spectrum source properties).
+var FFT_WINDOW_CHOICES = [
+    { value: 'nuttall4b', label: 'Nuttall (sharper peaks)' },
+    { value: 'hann', label: 'Hann (smoother)' }
+];
+
+var FFT_WINDOW_MS_CHOICES = [
+    { value: 0, label: 'Auto (whole FFT)' },
+    { value: 30, label: '30 ms (snappier)' },
+    { value: 60, label: '60 ms' },
+    { value: 120, label: '120 ms (steadier)' }
+];
+
+var FFT_RATE_CHOICES = [
+    { value: 1, label: 'Every frame' },
+    { value: 2, label: 'Every 2nd frame' },
+    { value: 4, label: 'Every 4th frame (lightest)' }
+];
+
 var SMOOTH_CHOICES = [
     { value: 0, label: 'Off' },
     { value: 1, label: 'Light' },
@@ -541,6 +566,9 @@ function loadSettings() {
     settings.bandPick = choiceValue(String(readProperty('bandPick')), BAND_PICK_CHOICES, DEFAULTS.bandPick);
     settings.spectralSmooth = numberChoiceValue(readProperty('spectralSmooth'), SMOOTH_CHOICES, DEFAULTS.spectralSmooth);
     settings.nativeAnalysis = !!readProperty('nativeAnalysis');
+    settings.fftWindow = choiceValue(String(readProperty('fftWindow')), FFT_WINDOW_CHOICES, DEFAULTS.fftWindow);
+    settings.fftWindowMs = numberChoiceValue(readProperty('fftWindowMs'), FFT_WINDOW_MS_CHOICES, DEFAULTS.fftWindowMs);
+    settings.fftRateDivisor = numberChoiceValue(readProperty('fftRateDivisor'), FFT_RATE_CHOICES, DEFAULTS.fftRateDivisor);
 
     settings.fps = numberChoiceValue(readProperty('fps'), FPS_CHOICES, DEFAULTS.fps);
     settings.attack = choiceValue(String(readProperty('attack')), BALLISTIC_CHOICES, DEFAULTS.attack);
@@ -1158,6 +1186,10 @@ function nativeVisAvailable() {
     return typeof vis !== 'undefined' && !!vis && typeof vis.Create === 'function';
 }
 
+function nativeOnlyHint() {
+    return useNativeAnalysis() ? '' : 'Used only with JSplitter native analysis';
+}
+
 function useNativeAnalysis() {
     return settings.nativeAnalysis && nativeVisAvailable();
 }
@@ -1197,6 +1229,20 @@ function rebuildNativeVis() {
         reportFailure('native spectrum source could not be created; using the built-in FFT', e);
     }
     syncNativeUpdateInterval();
+    applyNativeFftSettings();
+}
+
+// Set after creation, not as create keys, so an older JSplitter that lacks
+// them only loses these options instead of the whole native source.
+function applyNativeFftSettings() {
+    if (!nativeVis) return;
+    try {
+        nativeVis.FftWindow = settings.fftWindow;
+        nativeVis.FftWindowDurationMs = settings.fftWindowMs;
+        nativeVis.FftRateDivisor = settings.fftRateDivisor;
+    } catch (e) {
+        reportFailure('native FFT options need JSplitter 4.4.6 or newer', e);
+    }
 }
 
 function pullNativeSnapshot(gr) {
@@ -3478,6 +3524,12 @@ function getMySettings() {
           choiceValueType: 'number', choices: SMOOTH_CHOICES },
         { id: 'nativeAnalysis', label: 'JSplitter native analysis', type: 'bool', value: settings.nativeAnalysis,
           hint: nativeVisAvailable() ? '' : 'Needs a JSplitter version with the Visualization API' },
+        { id: 'fftWindow', label: 'Native FFT window', type: 'choice', value: settings.fftWindow,
+          choiceValueType: 'string', choices: FFT_WINDOW_CHOICES, hint: nativeOnlyHint() },
+        { id: 'fftWindowMs', label: 'Native analysis length', type: 'choice', value: settings.fftWindowMs,
+          choiceValueType: 'number', choices: FFT_WINDOW_MS_CHOICES, hint: nativeOnlyHint() },
+        { id: 'fftRateDivisor', label: 'Native FFT rate', type: 'choice', value: settings.fftRateDivisor,
+          choiceValueType: 'number', choices: FFT_RATE_CHOICES, hint: nativeOnlyHint() },
 
         { id: 'fps', label: 'Frame rate', type: 'choice', value: settings.fps,
           choiceValueType: 'number', choices: FPS_CHOICES, hint: RivagePowerMode.capNote(settings.fps) },
@@ -3505,7 +3557,7 @@ function getMySettings() {
 
         { id: 'resetDefaults', label: 'Reset spectrum settings', type: 'action', value: false, actionLabel: 'Reset' }
     ];
-    var analysisIds = { fftSize: 1, minHz: 1, maxHz: 1, floorDb: 1, ceilingDb: 1, tiltDb: 1, bandCurve: 1, bandPick: 1, spectralSmooth: 1, nativeAnalysis: 1, attack: 1, release: 1 };
+    var analysisIds = { fftSize: 1, minHz: 1, maxHz: 1, floorDb: 1, ceilingDb: 1, tiltDb: 1, bandCurve: 1, bandPick: 1, spectralSmooth: 1, nativeAnalysis: 1, fftWindow: 1, fftWindowMs: 1, fftRateDivisor: 1, attack: 1, release: 1 };
     for (var i = 0; i < rows.length; i++) {
         rows[i].section = (rows[i].id === 'instanceId' || rows[i].id === 'panelWindow')
             ? 'Diagnostics'
@@ -3666,6 +3718,18 @@ function applyMySetting(settingId, value) {
     case 'nativeAnalysis':
         changed = setStoredSetting('nativeAnalysis', !!value);
         needAnalyser = true;
+        break;
+    case 'fftWindow':
+        changed = setStoredSetting('fftWindow', choiceValue(String(value), FFT_WINDOW_CHOICES, DEFAULTS.fftWindow));
+        if (changed) applyNativeFftSettings();
+        break;
+    case 'fftWindowMs':
+        changed = setStoredSetting('fftWindowMs', numberChoiceValue(value, FFT_WINDOW_MS_CHOICES, DEFAULTS.fftWindowMs));
+        if (changed) applyNativeFftSettings();
+        break;
+    case 'fftRateDivisor':
+        changed = setStoredSetting('fftRateDivisor', numberChoiceValue(value, FFT_RATE_CHOICES, DEFAULTS.fftRateDivisor));
+        if (changed) applyNativeFftSettings();
         break;
 
     case 'fps':
@@ -3893,6 +3957,11 @@ function showContextMenu(x, y) {
     builder.addAction(analysisMenu, 'JSplitter native analysis', function () {
         applyMySetting('nativeAnalysis', !settings.nativeAnalysis);
     }, settings.nativeAnalysis, nativeVisAvailable());
+    if (settings.nativeAnalysis && nativeVisAvailable()) {
+        builder.addChoiceSubmenu(analysisMenu, 'FFT window', FFT_WINDOW_CHOICES, settings.fftWindow, 'fftWindow');
+        builder.addChoiceSubmenu(analysisMenu, 'Analysis length', FFT_WINDOW_MS_CHOICES, settings.fftWindowMs, 'fftWindowMs');
+        builder.addChoiceSubmenu(analysisMenu, 'FFT rate', FFT_RATE_CHOICES, settings.fftRateDivisor, 'fftRateDivisor');
+    }
     analysisMenu.AppendTo(menu, MENU_STRING, 'Analysis');
 
     builder.addChoiceSubmenu(ballisticsMenu, 'Frame rate' + RivagePowerMode.capMenuSuffix(settings.fps),

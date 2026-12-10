@@ -2,7 +2,7 @@
 
 ![RVG for foobar2000](https://i.ibb.co/V0LXzcSz/rvg-for-foobar2000.webp)
 
-**Version 1.0.5** · **Author: RivaGe**
+**Version 1.0.6** · **Author: RivaGe**
 
 RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a very distant descendant of Br3tt's [Curacao](https://www.deviantart.com/br3tt/art/Curacao-v1-0a-Released-104322264) skin I've been using since 2008. The point of it is to be extremely adaptive and customizable - you can add basically any panels and they will be picked up by the skin's panel management engine. Although I've tried to optimize it, this is not a friendly skin for weak computers.
 
@@ -13,14 +13,14 @@ RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a 
 ## Requirements
 
 - **foobar2000 x64** (x32 may work, I haven't tested it).
-- **JSplitter 4.2.1 or newer** ([foo_uie_jsplitter](https://github.com/dima-lur/jsplitter)). Older builds are missing drawing functions RVG relies on, and panels will throw script errors. The borderless Mini Player needs 4.2.2 or newer.
+- **JSplitter 4.2.1 or newer** ([foo_uie_jsplitter](https://github.com/dima-lur/jsplitter)). Older builds are missing drawing functions RVG relies on, and panels will throw script errors. The borderless Mini Player needs 4.2.2 or newer, and some Spectrum options need 4.4.6 or newer.
 
 - **Required and recommended\* components:**
 
   - [foo_ui_columns](https://www.foobar2000.org/components/view/foo_ui_columns)
   - [foo_lastfm_playcount_sync*](https://marc2k3.github.io/component/lastfm-playcount-sync/) or foo_scrobble 2\* with its "Love" and "Unlove" option on, for the Last.fm love button and hearts
   - [foo_enhanced_playcount*](https://www.foobar2000.org/components/view/foo_enhanced_playcount) - not needed with Ultimate Playcount when its "Also provide Enhanced Playback Statistics fields" option is on
-  - either [foo_playcount*](https://www.foobar2000.org/components/view/foo_playcount), [2003_playcount*](https://marc2k3.github.io/component/playcount-2003/) or [Ultimate Playcount*](https://github.com/r1vage/ultimate-playcount) (`foo_ultimate_playcount`) for playback statistics. Ultimate Playcount works like Playcount 2003 but with `%upc_*%` fields, and is picked automatically when installed. It also keeps Last.fm play counts, dates and loved marks, so it can replace foo_enhanced_playcount.
+  - either [foo_playcount*](https://www.foobar2000.org/components/view/foo_playcount), [2003_playcount*](https://marc2k3.github.io/component/playcount-2003/) or [Ultimate Playcount*](https://github.com/r1vage/ultimate-playcount) (`foo_ultimate_playcount`) for playback statistics. Ultimate Playcount works like Playcount 2003 but with `%upc_*%` fields, and is picked automatically when installed. It also keeps Last.fm play counts, dates and loved marks, so it can replace foo_enhanced_playcount. Version 0.15.0 or newer also fetches your ListenBrainz listens and loved tracks, which RVG's ListenBrainz option needs.
   - [foo_vis_milk2*](https://www.foobar2000.org/components/view/foo_vis_milk2)
   - [foo_stop_after_queue*](https://www.foobar2000.org/components/view/foo_stop_after_queue)
   - [foo_stop_after_track*](https://www.foobar2000.org/components/view/foo_stop_after_track)
@@ -33,6 +33,7 @@ RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a 
     \*some features or buttons won't work without recommended plugins or throw errors until installed or removed from the layout.
 - **Icons:** Segoe Fluent Icons on Windows 11, with Segoe MDL2 Assets as the Windows 10 fallback
 - **For Last.fm integrations:** your Last.fm API key and username, entered in RVG Settings.
+- **For ListenBrainz instead of Last.fm:** Ultimate Playcount 0.15.0 or newer, and your ListenBrainz username in RVG Settings and in *Preferences › Tools › Ultimate Playcount › ListenBrainz*. To send loves, also add your ListenBrainz user token there.
 - **Fonts**: You can use any, but it's built with [Kumbh Sans](https://fonts.google.com/specimen/Kumbh+Sans?preview.script=Latn) and [Reddit Sans](https://fonts.google.com/specimen/Reddit+Sans?preview.script=Latn) in mind.
 
 ## Installation
@@ -41,7 +42,7 @@ RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a 
 2. Extract the package so this folder exists: `<foobar2000 profile>\jsplitter\rivage\`.
 3. Keep the folder names as they are; script includes depend on it.
 4. Import Columns UI .fcl file.
-5. Start foobar2000 and **right** click on the top right settings icon to open **RVG Settings**. The release row should show **RVG skin for foobar2000, Version 1.0.5, Author: RivaGe**.
+5. Start foobar2000 and **right** click on the top right settings icon to open **RVG Settings**. The release row should show **RVG skin for foobar2000, Version 1.0.6, Author: RivaGe**.
 6. Disable toolbars for a better look.
 7. Add Last.fm credentials only if you use the Last.fm-backed panels or features.
 8. You can freely copy, move, add and rename panels in Preferences > Columns UI > Layout.
@@ -59,6 +60,8 @@ Open **RVG Settings › Global settings** for the settings that affect several p
 - **Shared accent:** when Global theme is **Accent dark**, choose Artwork, RVG blue, or a custom colour.
 - **Last.fm API key and username:** shared by the Last.fm and Last.fm Charts panels.
 - **Playback statistics source:** `foo_playcount`, `Ultimate Playcount` (`%upc_*%`) or `Playcount 2003` (`%2003_*%`) fields; only installed ones are listed. With Ultimate Playcount, the Playlist hearts and the love button also use its own loved mark (`%upc_loved%`, *Ultimate Playcount › Love / Unlove*) and send the love to Last.fm too.
+- **Online listening statistics:** Last.fm or ListenBrainz (shown with Ultimate Playcount). With ListenBrainz, the online panels, play history, hearts and the love button use your ListenBrainz account, and *Ultimate Playcount › Love / Unlove* sends the love to ListenBrainz.
+- **ListenBrainz username:** used by the online panels when ListenBrainz is selected.
 - **Ultimate Playcount field prefix:** if you changed the prefix in *Preferences › Tools › Ultimate Playcount*, enter the same one here.
 - **Default track source:** choose whether panels follow Now Playing, the selected track, or a fallback between them.
 - **Allow panel resizing:** enables the draggable layout dividers. Enable, resize, disable to save the positions.
@@ -104,6 +107,7 @@ Mica then paints those semantic surfaces at partial opacity over the blurred cov
 ### APIs and online services
 
 - **Last.fm:** enter the shared API key and username in **RVG Settings › Global settings**. The Last.fm and Last.fm Charts panels use the same credentials.
+- **ListenBrainz:** pick it under **Online listening statistics** in **RVG Settings › Global settings** and enter your username. Your own counts and loved marks come from Ultimate Playcount; top lists and similar artists come from ListenBrainz and need no key.
 - **Lyrics:** LRCLIB is the online source and needs no API key.
 - **Discography:** MusicBrainz is queried directly with caching/throttling; there is no RVG API-key field to configure.
 - **Live shows:** enter a free **Ticketmaster Discovery** API key (the consumer key from their developer portal, 5000 calls a day) in **RVG Settings › Live shows**. Ticketmaster publishes MusicBrainz IDs, so an artist can be confirmed rather than guessed.
@@ -112,7 +116,7 @@ Mica then paints those semantic surfaces at partial opacity over the blurred cov
 
 ### Playback and navigation
 
-- **Album artwork** — Displays front/back/disc/icon/artist artwork. Switch art type from the context menu or arrow keys; middle-click jumps between Front and Artist. Click on the art to play or pause the playback. Optional setting: optional Shared-accent border.
+- **Album artwork** — Displays front/back/disc/icon/artist artwork. Switch art type from the context menu or arrow keys; middle-click jumps between Front and Artist. Click on the art to play or pause the playback. Optional settings: Shared-accent border, and a soft shadow under the artwork (with the Centre layout).
 - **Player** — Large now-playing card with metadata, playback controls, rating, optional seekbar/volume, and utility actions. A track with no ReplayGain tags is flagged by a small **No ReplayGain** badge above the title (hover it for how to scan), which can be switched off. While the playback queue has items, a **Next** line above the title shows the first one; click it to swap the Player for the queue (see *Queue peek* below). Main settings: accent, track source, icon style, seekbar/volume visibility, the missing-ReplayGain warning, and font-family override.
 - **Top bar** — Compact full-width header with artwork, metadata, seekbar/volume, transport, and utility controls. Main settings: which sections are visible and Shared accent vs RVG blue.
 - **Playlist** — JSPlaylist-mod-based track list with grouping, columns, search, loved state, artwork backgrounds, and row-density controls. Main settings are grouped under Layout, Rows, Accent, Grouping, Columns, Fonts, Colours, and Background. Middle-click a track to queue or unqueue it, or a group header to do the same for the whole group. Drag a selection onto another row to move it there (Esc cancels). Type to jump to a match (words in any order, accents ignored): Up/Down or F3/Shift+F3 step through matches, Tab narrows the search to artist, album, title, year or genre, Enter plays and Esc returns to where you were. A preview under the search bar lists the matches, albums first when their header matches, and a ring counts down to when the bar closes (both adjustable under Search).
@@ -141,7 +145,7 @@ Mica then paints those semantic surfaces at partial opacity over the blurred cov
 
 ### Visualisers
 
-- **Spectrum** — Direct2D FFT visualiser with bars, ribbon, and radial views. With several on screen, give each a **Name in Settings** (or right-click › Rename panel) to tell them apart. Main settings: view, band layout, colour/accent, gradient, FFT range/response, trails, peaks, and radial/CD-art options.
+- **Spectrum** — Direct2D FFT visualiser with bars, ribbon, and radial views. With several on screen, give each a **Name in Settings** (or right-click › Rename panel) to tell them apart. Main settings: view, band layout, colour/accent, gradient, FFT range/response, trails, peaks, and radial/CD-art options. With JSplitter native analysis on, also the FFT window, analysis length and FFT rate.
 - **VU meter** — RMS/peak metering in horizontal or vertical layouts. Can be named like the Spectrum. Main settings: theme/accent, orientation, meter style, scale thresholds, labels/grid/peaks, and response timing. 
 
 ### Layout and controls

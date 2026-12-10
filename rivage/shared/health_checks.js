@@ -141,9 +141,16 @@ if (typeof RivageHealth === 'undefined') {
             }
 
             var lastfmSet = !!(String(context.lastfmApiKey || '').trim() && String(context.lastfmUsername || '').trim());
-            items.push({ id: 'lastfm', label: 'Last.fm account', ok: lastfmSet, level: 'optional', problem: 'not set',
-                detail: lastfmSet ? 'API key and username entered.'
-                    : 'Enter an API key and username under General to use the Last.fm and Last.fm Charts panels.' });
+            if (context.listenbrainz) {
+                var lbSet = !!String(context.listenbrainzUsername || '').trim();
+                items.push({ id: 'lastfm', label: 'ListenBrainz account', ok: lbSet, level: 'optional', problem: 'not set',
+                    detail: lbSet ? 'Username entered.'
+                        : 'Enter your ListenBrainz username under General to use the online statistics panels.' });
+            } else {
+                items.push({ id: 'lastfm', label: 'Last.fm account', ok: lastfmSet, level: 'optional', problem: 'not set',
+                    detail: lastfmSet ? 'API key and username entered.'
+                        : 'Enter an API key and username under General to use the Last.fm and Last.fm Charts panels.' });
+            }
 
             var failing = { required: 0, recommended: 0, optional: 0 };
             for (i = 0; i < items.length; i++) if (!items[i].ok) failing[items[i].level]++;

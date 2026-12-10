@@ -284,7 +284,7 @@ loved_tf = get_loved_tf();
 
 // Is there anything that can actually toggle loved state?
 function loved_can_write() {
-	return PlaybackStatsSource.isUltimate() || foo_lastfm_playcount_sync || foo_playcount || foo_enhanced_playcount;
+	return PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz() || foo_lastfm_playcount_sync || foo_playcount || foo_enhanced_playcount;
 };
 
 // Is the component backing the CURRENTLY SELECTED rating source (per the
@@ -319,14 +319,15 @@ function toggle_loved(metadb, currently_loved) {
 
 	// Last.fm side, through whichever installed component has a love command
 	// (Last.fm Playcount Sync, foo_scrobble, ...; see shared\foobar_actions.js)
-	if (properties.lovedSyncLastfm) {
+	if (properties.lovedSyncLastfm && !PlaybackStatsSource.isListenBrainz()) {
 		RivageCommands.tryContextCommands(currently_loved ? RivageCommands.COMMANDS.lastfmUnlove : RivageCommands.COMMANDS.lastfmLove, metadb);
 	};
 
 	// Local side: Ultimate Playcount's own loved mark when it is the source,
 	// else foo_playcount's rating store, so the heart survives without network
-	if (PlaybackStatsSource.isUltimate()) {
-		fb.RunContextCommandWithMetadb(PlaybackStatsSource.name2003() + "/" + action, metadb, 8);
+	// Under ListenBrainz, Ultimate Playcount also sends the mark there (with a user token).
+	if (PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz()) {
+		RivageCommands.tryContextCommands(RivageCommands.ultimateLoveCommands(!currently_loved), metadb);
 	} else if (foo_playcount) {
 		try {
 			fb.RunContextCommandWithMetadb("Playback Statistics/Rating/" + (currently_loved ? "<not set>" : "5"), metadb, 8);

@@ -11,6 +11,7 @@ include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\library_resolver_v2.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\library_actions_v2.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\track_context.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\listening_history_index.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\playback_stats_source.js');
 
 window.EraseOnRepaint = false;
 
@@ -119,7 +120,8 @@ var settings = {
 };
 
 function sourceLabel(source) {
-    return source === Source.LOCAL ? 'Local plays' : 'Last.fm scrobbles';
+    return source === Source.LOCAL ? 'Local plays'
+        : (PlaybackStatsSource.isListenBrainz() ? 'ListenBrainz listens' : 'Last.fm scrobbles');
 }
 
 function getMySettings() {
@@ -1255,7 +1257,9 @@ function paintMessage(gr, rect, message) {
         heading = 'No ' + sourceLabel(settings.source).toLowerCase() + ' found';
         detail = settings.source === Source.LOCAL
             ? 'Local plays need Enhanced Playback Statistics (foo_enhanced_playcount).'
-            : 'Scrobbles appear after Enhanced Playback Statistics imports your Last.fm history. ' +
+            : (PlaybackStatsSource.isListenBrainz()
+                ? 'Listens appear once Ultimate Playcount has synced your ListenBrainz history. '
+                : 'Scrobbles appear after Enhanced Playback Statistics imports your Last.fm history. ') +
               'Switch to Local plays from the right-click menu.';
     }
     gr.GdiDrawText(heading, fonts.bodyBold, theme.textPrimary, rect.x + scaleUi(16), rect.y + scaleUi(28),
@@ -1972,8 +1976,12 @@ function on_notify_data(name, info) {
     if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, SETTINGS_PANEL_LABEL, getMySettings)) return;
     if (SettingsRegistry.consume(name, info, SETTINGS_PANEL_ID, applyMySetting)) return;
     // tab-switcher-right.js owns the global track source; this panel only adopts it.
-    if (SettingsRegistry.consume(name, info, 'global', TrackContext.applySetting)) return;
+    if (SettingsRegistry.consume(name, info, 'global', function (id, value) {
+        TrackContext.applySetting(id, value);
+        PlaybackStatsSource.applySetting(id, value);
+    })) return;
     if (TrackContext.onNotifyData(name, info, false)) return;
+    if (PlaybackStatsSource.onNotifyData(name, info, false)) return;
 
     if (name === SHARED_ALBUM_ACCENT_UPDATE && SharedAccentProtocol.isColour(info)) {
         var nextAccent = SharedAccentProtocol.opaque(info);
@@ -2049,5 +2057,12 @@ refreshVisualResources(true);
 SharedAccentProtocol.request();
 TrackContext.onChange(refreshCurrentArtist);
 TrackContext.requestSync();
+PlaybackStatsSource.onChange(function () {
+    // The online source's history is a different index.
+    index = null;
+    requestBuild(true);
+    markLayout();
+});
+PlaybackStatsSource.requestSync();
 refreshCurrentArtist();
 requestBuild(true);

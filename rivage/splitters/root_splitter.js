@@ -429,7 +429,7 @@ function isUsableRect(rect) {
         rect.w >= MINI_MIN_SIZE && rect.h >= MINI_MIN_SIZE;
 }
 
-// fb.Window (JSplitter 4.2.2+) replaces the deprecated window.FoobarWindow*.
+// fb.Window (JSplitter 4.2.2+); 4.4.2 removed the old window.FoobarWindow*.
 function getMainWindow() {
     try {
         return fb.Window || null;
@@ -442,7 +442,7 @@ function readCurrentWindowRect() {
     const mainWindow = getMainWindow();
     const source = mainWindow
         ? { x: mainWindow.X, y: mainWindow.Y, w: mainWindow.Width, h: mainWindow.Height }
-        : { x: window.FoobarWindowX, y: window.FoobarWindowY, w: window.FoobarWindowWidth, h: window.FoobarWindowHeight };
+        : {};
     return {
         x: Math.round(Number(source.x) || 0),
         y: Math.round(Number(source.y) || 0),
@@ -454,21 +454,15 @@ function readCurrentWindowRect() {
 function applyWindowRect(rect) {
     try {
         const mainWindow = getMainWindow();
-        if (mainWindow) {
-            mainWindow.Move(rect.x, rect.y, rect.w, rect.h);
-            return true;
-        }
-        window.FoobarWindowWidth = rect.w;
-        window.FoobarWindowHeight = rect.h;
-        window.FoobarWindowX = rect.x;
-        window.FoobarWindowY = rect.y;
+        if (!mainWindow) return false;
+        mainWindow.Move(rect.x, rect.y, rect.w, rect.h);
         return true;
     } catch (e) {
         return false;
     }
 }
 
-// JSplitter 4.2.2 does not define the documented FrameStyle global.
+// FrameStyle lives in the optional docs\Flags.js helper, not in the host globals.
 const MINI_FRAME_STYLE = typeof FrameStyle !== 'undefined'
     ? FrameStyle
     : { Default: 0, NoCaption: 1, NoBorder: 2 };

@@ -2,7 +2,13 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
-## [Unreleased]
+## [1.0.6] - 2026-12-10
+
+### Added
+
+- You can pick ListenBrainz instead of Last.fm under General settings ("Online listening statistics"). The online panels, play history, loved hearts and the love button then use your ListenBrainz account. It needs Ultimate Playcount 0.15.0 or newer.
+- **Spectrum:** with "JSplitter native analysis" on, you can now choose the FFT window, how much sound each frame looks at, and how often the analysis runs (less often saves CPU). Needs JSplitter 4.4.6 or newer.
+- **Album art:** new "Soft shadow under artwork" option, off by default. It shows with the Centre layout, where the picture leaves room around it.
 
 ### Fixed
 
