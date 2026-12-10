@@ -339,6 +339,18 @@ test('the same song in two files counts as one, and a period is [from, to)', () 
     assert.strictEqual(summary.topTracks[0].plays, 2);
 });
 
+test('copies of a song sharing imported plays count each play once', () => {
+    const a = { id: 1, artist: 'A', album: 'X', title: 'One', plays: [JAN(1), JAN(2)] };
+    const b = { id: 2, artist: 'A', album: 'X', title: 'One', plays: [JAN(1), JAN(2)] };
+    const c = { id: 3, artist: 'B', album: 'Y', title: 'Two', plays: [JAN(3)] };
+    const { api, index } = historyHarness([a, b, c]);
+    assert.deepStrictEqual(Array.from(index.eventTimes), [JAN(1), JAN(2), JAN(3)]);
+
+    b.plays = [JAN(1), JAN(2), JAN(4)];
+    assert.strictEqual(api.update(index, HandleList.from([b])), 'ok');
+    assert.deepStrictEqual(Array.from(index.eventTimes), [JAN(1), JAN(2), JAN(3), JAN(4)]);
+});
+
 // ---- Request queue ----
 
 function queueHarness(overrides) {

@@ -2,6 +2,12 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Rewind counted a play more than once when you had the same song in your library more than once, so its total could be higher than on Last.fm.
+
 ## [1.0.5] - 2026-11-13
 
 ### Added

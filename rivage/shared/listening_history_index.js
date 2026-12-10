@@ -282,14 +282,18 @@ if (typeof RivageListeningIndex === 'undefined') {
             var n = times.length;
             var order = new Array(n);
             for (var i = 0; i < n; i++) order[i] = i;
-            order.sort(function (a, b) { return times[a] - times[b]; });
+            order.sort(function (a, b) { return times[a] - times[b] || a - b; });
             var eventTimes = new Float64Array(n);
             var eventTracks = new Int32Array(n);
+            var k = 0;
             for (i = 0; i < n; i++) {
-                eventTimes[i] = times[order[i]];
-                eventTracks[i] = trackOf[order[i]];
+                var time = times[order[i]];
+                // Copies of one song share their imported plays; count each moment once.
+                if (k && eventTimes[k - 1] === time) continue;
+                eventTimes[k] = time;
+                eventTracks[k++] = trackOf[order[i]];
             }
-            return { times: eventTimes, tracks: eventTracks };
+            return { times: eventTimes.subarray(0, k), tracks: eventTracks.subarray(0, k) };
         }
 
         // Re-reads the given changed handles and patches the index in place.
@@ -357,17 +361,18 @@ if (typeof RivageListeningIndex === 'undefined') {
             var mergedTimes = new Float64Array(total);
             var mergedTracks = new Int32Array(total);
             var a = 0, b = 0, k = 0;
+            // shortcut: a play dropped at build as another copy's duplicate is not
+            // restored if that copy later loses it; the next rebuild fixes the count.
             while (a < keptTimes.length || b < added.times.length) {
-                if (b >= added.times.length || (a < keptTimes.length && keptTimes[a] <= added.times[b])) {
-                    mergedTimes[k] = keptTimes[a];
-                    mergedTracks[k++] = keptTracks[a++];
-                } else {
-                    mergedTimes[k] = added.times[b];
-                    mergedTracks[k++] = added.tracks[b++];
-                }
+                var takeKept = b >= added.times.length || (a < keptTimes.length && keptTimes[a] <= added.times[b]);
+                var time = takeKept ? keptTimes[a] : added.times[b];
+                var track = takeKept ? keptTracks[a++] : added.tracks[b++];
+                if (k && mergedTimes[k - 1] === time) continue;
+                mergedTimes[k] = time;
+                mergedTracks[k++] = track;
             }
-            index.eventTimes = mergedTimes;
-            index.eventTracks = mergedTracks;
+            index.eventTimes = mergedTimes.subarray(0, k);
+            index.eventTracks = mergedTracks.subarray(0, k);
             index.revision++;
             firstPlayCache = null;
             return 'ok';
