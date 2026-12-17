@@ -243,6 +243,7 @@ var DEFAULT_GLYPHS = Object.freeze({
     table: "\uF0E2",
     heart: RivageUI.icons.heart || "\uEB51",
     heartFill: RivageUI.icons.heartFill || "\uEB52",
+    heartBroken: RivageUI.icons.heartBroken || "\uEA92",
     tag: RivageUI.icons.tag || "\uE8EC",
     convert: RivageUI.icons.convert || "\uE895",
     move: RivageUI.icons.move || "\uE8DE",
@@ -297,6 +298,7 @@ var BUILTIN_ACTIONS = Object.freeze([
     { id: "toggle_stop_after_queue", label: "Stop after queue" },
     { id: "open_refacets", label: "Open ReFacets" },
     { id: "toggle_lastfm_loved", label: "Toggle Last.fm loved" },
+    { id: "toggle_hated", label: "Toggle hated (Ultimate Playcount)" },
     { id: "lastfm_tools_menu", label: "Last.fm tools menu" },
 
     // Menus. "Main menu" is the foobar2000 menu bar as a popup - what Top Bar's
@@ -627,14 +629,14 @@ function defaultButtons() {
             name: "Love",
             glyph: DEFAULT_GLYPHS.heart,
             glyphFont: "icons",
-            tooltip: "Love/unlove on Last.fm\nRight-click: Last.fm tools",
+            tooltip: "Love/unlove on Last.fm\nRight-click: hate/clear hate\nMiddle-click: Last.fm tools",
             visible: true,
             width: 0,
             accentSource: BUTTON_ACCENT_PANEL,
             colour: null,
             left: builtinAction("toggle_lastfm_loved"),
-            middle: emptyAction(),
-            right: builtinAction("lastfm_tools_menu")
+            middle: builtinAction("lastfm_tools_menu"),
+            right: builtinAction("toggle_hated")
         },
         {
             id: "musicbrainz_tags",
@@ -1192,7 +1194,8 @@ var buttonStateCache = {
     statusBar: false,
     stopAfterCurrent: false,
     stopAfterQueue: false,
-    loved: false
+    loved: false,
+    hated: false
 };
 var buttonStatePollTimer = null;
 var scriptActive = true;
@@ -1263,14 +1266,17 @@ function refreshButtonStateCache(repaintIfChanged) {
         statusBar: RivageCommands.isAnyMainMenuChecked(TOPBAR_MENU_COMMANDS.statusBar),
         stopAfterCurrent: RivageCommands.stopAfterCurrentIsChecked(),
         stopAfterQueue: RivageCommands.stopAfterQueueIsChecked(),
-        loved: RivageCommands.evaluateLoved(currentContextHandle())
+        loveState: RivageCommands.evaluateLoveState(currentContextHandle())
     };
+    next.loved = next.loveState === 1;
+    next.hated = next.loveState === -1;
     var changed = next.alwaysOnTop !== buttonStateCache.alwaysOnTop ||
         next.lockWindowSize !== buttonStateCache.lockWindowSize ||
         next.statusBar !== buttonStateCache.statusBar ||
         next.stopAfterCurrent !== buttonStateCache.stopAfterCurrent ||
         next.stopAfterQueue !== buttonStateCache.stopAfterQueue ||
-        next.loved !== buttonStateCache.loved;
+        next.loved !== buttonStateCache.loved ||
+        next.hated !== buttonStateCache.hated;
 
     buttonStateCache = next;
     if (changed && repaintIfChanged) window.Repaint();
@@ -1321,7 +1327,8 @@ function buttonActiveState(button) {
         return { supported: true, active: buttonStateCache.statusBar, colour: null, label: buttonStateCache.statusBar ? "On" : "Off" };
     }
     if (buttonHasBuiltinAction(button, "toggle_lastfm_loved")) {
-        return { supported: true, active: buttonStateCache.loved, colour: null, label: buttonStateCache.loved ? "Loved" : "Not loved" };
+        return { supported: true, active: buttonStateCache.loved, hated: buttonStateCache.hated, colour: null,
+            label: buttonStateCache.loved ? "Loved" : buttonStateCache.hated ? "Hated" : "Not loved" };
     }
 
     return { supported: false, active: false, colour: null, label: "" };
@@ -1343,7 +1350,7 @@ function displayGlyphForButton(button, activeState) {
     }
     if (button.id === "love" &&
         (glyph === DEFAULT_GLYPHS.heart || glyph === DEFAULT_GLYPHS.heartFill)) {
-        return activeState.active ? DEFAULT_GLYPHS.heartFill : DEFAULT_GLYPHS.heart;
+        return activeState.active ? DEFAULT_GLYPHS.heartFill : activeState.hated ? DEFAULT_GLYPHS.heartBroken : DEFAULT_GLYPHS.heart;
     }
     return glyph;
 }
@@ -1980,6 +1987,7 @@ function hasLovedTarget() {
 function builtinIsAvailable(id) {
     switch (id) {
     case "toggle_lastfm_loved":
+    case "toggle_hated":
         return hasLovedTarget();
     case "previous":
     case "next":
@@ -2021,7 +2029,7 @@ function buttonIsAvailable(button) {
 function actionDependsOnTrackContext(action) {
     return !!action && (
         action.type === ACTION_CONTEXT ||
-        (action.type === ACTION_BUILTIN && (action.builtin === "context_menu" || action.builtin === "toggle_lastfm_loved"))
+        (action.type === ACTION_BUILTIN && (action.builtin === "context_menu" || action.builtin === "toggle_lastfm_loved" || action.builtin === "toggle_hated"))
     );
 }
 
@@ -2485,6 +2493,11 @@ function showLastfmToolsMenu(x, y) {
     menu.AppendMenuItem(MF_STRING, 2, "Import " + PlaybackStatsSource.onlineName() + " loved tracks");
     menu.AppendMenuItem(MF_STRING, 3, "Show loved tracks");
     menu.AppendMenuItem(canCheck ? MF_STRING : (MF_GRAYED | MF_DISABLED), 4, "Refresh loved status");
+    // For saved setups whose Love button still opens this menu on right-click.
+    if (PlaybackStatsSource.canHate()) {
+        menu.AppendMenuSeparator();
+        menu.AppendMenuItem(canCheck ? MF_STRING : (MF_GRAYED | MF_DISABLED), 5, buttonStateCache.hated ? "Clear hate" : "Hate this track");
+    }
 
     picked = menu.TrackPopupMenu(Math.max(0, asInt(x, mouse.x)), Math.max(0, asInt(y, mouse.y)));
     switch (picked) {
@@ -2500,6 +2513,8 @@ function showLastfmToolsMenu(x, y) {
         loved = RivageCommands.evaluateLoved(currentContextHandle());
         showPopup(loved ? "Current track is loved on " + PlaybackStatsSource.onlineName() + "." : "Current track is not marked loved on " + PlaybackStatsSource.onlineName() + ".");
         return true;
+    case 5:
+        return executeBuiltin("toggle_hated", {});
     }
     return false;
 }
@@ -2584,9 +2599,12 @@ function executeBuiltin(id, options) {
         case "open_refacets":
             return runTopbarMain(TOPBAR_MENU_COMMANDS.refacets, "ReFacets");
         case "toggle_lastfm_loved":
-            var lovedResult = RivageCommands.toggleLoved(currentContextHandle(), { panelTitle: RivageUI.copy.popupTitle("Custom buttons") });
+        case "toggle_hated":
+            var lovedResult = (id === "toggle_hated" ? RivageCommands.toggleHated : RivageCommands.toggleLoved)(
+                currentContextHandle(), { panelTitle: RivageUI.copy.popupTitle("Custom buttons") });
             if (lovedResult.ok) {
-                buttonStateCache.loved = lovedResult.loved;
+                buttonStateCache.loved = lovedResult.state === 1;
+                buttonStateCache.hated = lovedResult.state === -1;
                 window.Repaint();
                 schedulePanelTimeout(function () { refreshButtonStateCache(true); }, 500);
             }

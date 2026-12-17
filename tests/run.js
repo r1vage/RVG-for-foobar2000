@@ -241,6 +241,46 @@ test('a web request that cannot start fails once', () => {
     assert.deepStrictEqual(h.calls, [[0, null, '']]);
 });
 
+// JSplitter 4.4.8+: the same contract through http.RequestAsync.
+function httpTaskHarness(rejectWith) {
+    const window = { SetTimeout: (fn) => fn(), ClearTimeout: () => { } };
+    const failure = { reporter: () => () => { } };
+    const seen = { aborted: 0 };
+    const http = {
+        RequestAsync: (url, options) => {
+            seen.options = options;
+            return {
+                Result: rejectWith ? Promise.reject(rejectWith)
+                    : Promise.resolve({ Status: 429, Body: 'slow down', Headers: { 'retry-after': ['9'] } }),
+                Abort: () => { seen.aborted++; return true; }
+            };
+        }
+    };
+    const api = new Function('fb', 'window', 'include', 'RivageFailure', 'http',
+        read('shared/xmlhttp_get.js') + '\nreturn XmlHttpGet;')({ ProfilePath: '' }, window, () => { }, failure, http);
+    return { api, seen };
+}
+
+test('on JSplitter 4.4.8 a web request answers once with status, body and Retry-After', async () => {
+    const h = httpTaskHarness();
+    const calls = [];
+    h.api.request('POST', 'url', { A: 'b' }, '{}', 5000, (...args) => calls.push(args));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepStrictEqual(calls, [[429, 'slow down', '9']]);
+    assert.deepStrictEqual(h.seen.options, { Method: 'POST', Headers: { A: 'b' }, Timeout: 5000, Body: '{}' });
+});
+
+test('on JSplitter 4.4.8 a failed request answers 0, a cancelled one never answers', async () => {
+    const failed = httpTaskHarness(Object.assign(new Error('x'), { name: 'NetworkError' }));
+    const calls = [];
+    failed.api.get('url', {}, 5000, (...args) => calls.push(args));
+    const cancelled = httpTaskHarness(Object.assign(new Error('x'), { name: 'AbortError' }));
+    cancelled.api.get('url', {}, 5000, (...args) => calls.push(['cancelled'].concat(args)))();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepStrictEqual(calls, [[0, null, '']]);
+    assert.strictEqual(cancelled.seen.aborted, 1);
+});
+
 // ---- Live shows ----
 
 test('a failed show lookup is never treated as a fresh "no shows"', () => {
@@ -278,6 +318,48 @@ test('only positive marks count as loved', () => {
     const { isLovedValue } = statsSource(false);
     for (const yes of ['1', '2', 'true', 'YES', 'loved']) assert(isLovedValue(yes), yes);
     for (const no of ['', '0', '-1', '?', undefined]) assert(!isLovedValue(no), String(no));
+});
+
+test('a -1 mark is a hate, and only Ultimate Playcount keeps one', () => {
+    const ultimate = statsSource(true), plain = statsSource(false);
+    assert(ultimate.isHatedValue('-1') && !ultimate.isHatedValue('') && !ultimate.isHatedValue('1'));
+    assert(ultimate.canHate());
+    assert(!plain.canHate());
+});
+
+function commandsFor(ultimate, values) {
+    const ran = [];
+    const PlaybackStatsSource = statsSource(ultimate);
+    const fb = {
+        ProfilePath: '', GetNowPlaying: () => null, ShowPopupMessage: () => { },
+        TitleFormat: (field) => ({ EvalWithMetadb: () => values[field] || '' }),
+        RunContextCommandWithMetadb: (command) => { ran.push(command); return true; }
+    };
+    const failure = { reporter: () => () => { } };
+    const api = new Function('fb', 'window', 'include', 'RivageFailure', 'PlaybackStatsSource', 'FbMetadbHandleList',
+        read('shared/foobar_actions.js') + '\nreturn RivageCommands;')(fb, {}, () => { }, failure, PlaybackStatsSource, function () { });
+    return { api, ran };
+}
+
+test('love beats hate, and a hate only counts under Ultimate Playcount', () => {
+    assert.strictEqual(commandsFor(true, { '%upc_loved%': '-1' }).api.evaluateLoveStateHandle({}), -1);
+    assert.strictEqual(commandsFor(true, { '%upc_loved%': '-1', '%lfm_love%': '1' }).api.evaluateLoveStateHandle({}), 1);
+    assert.strictEqual(commandsFor(true, {}).api.evaluateLoveStateHandle({}), 0);
+    assert.strictEqual(commandsFor(false, { '%lfm_loved%': '-1' }).api.evaluateLoveStateHandle({}), 0);
+});
+
+test('hating a loved track unloves it on Last.fm and hates it on this computer only', () => {
+    const c = commandsFor(true, { '%upc_loved%': '1' });
+    const result = c.api.toggleHatedHandle({});
+    assert.strictEqual(result.state, -1);
+    assert.strictEqual(c.ran[0], 'Scrobbler/Unlove');
+    assert.strictEqual(c.ran[c.ran.length - 1], 'Ultimate Playcount/Hate (this computer only)');
+});
+
+test('hating a hated track clears the hate and touches nothing on Last.fm', () => {
+    const c = commandsFor(true, { '%upc_loved%': '-1' });
+    assert.strictEqual(c.api.toggleHatedHandle({}).state, 0);
+    assert.deepStrictEqual(c.ran, ['Ultimate Playcount/Unlove (this computer only)']);
 });
 
 // ---- Listening history ----
@@ -447,9 +529,10 @@ test('a host that throws reports a failure later, not on the same stack', () => 
 // ---- Runner ----
 
 let failed = 0;
+(async () => {
 for (const [name, fn] of tests) {
     try {
-        fn();
+        await fn();
         console.log('ok    ' + name);
     } catch (e) {
         failed++;
@@ -458,3 +541,4 @@ for (const [name, fn] of tests) {
 }
 console.log((tests.length - failed) + ' of ' + tests.length + ' passed');
 process.exit(failed ? 1 : 0);
+})();

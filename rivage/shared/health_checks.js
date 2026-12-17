@@ -12,6 +12,7 @@ if (typeof RivageHealth === 'undefined') {
         var ACTION_PREFIX = 'health.';
         var RECHECK_ID = ACTION_PREFIX + 'recheck';
         var MIN_JSPLITTER = [4, 2, 1];
+        var RECOMMENDED_JSPLITTER = [4, 4, 8];
 
         // level: required - parts of RVG fail without it; recommended - a feature or a
         // panel of the shipped layout needs it; optional - nice to have.
@@ -97,6 +98,12 @@ if (typeof RivageHealth === 'undefined') {
                     problem: 'update needed',
                     level: 'required',
                     detail: 'RVG needs JSplitter 4.2.1 or newer; older builds throw script errors.',
+                    url: 'https://github.com/dima-lur/jsplitter' });
+            } else if (!atLeast(jsVersion, RECOMMENDED_JSPLITTER)) {
+                items.push({ id: 'jsplitter', label: 'JSplitter ' + jsVersionText, ok: false,
+                    problem: 'update recommended',
+                    level: 'recommended',
+                    detail: 'JSplitter 4.4.8 or newer is recommended: web lookups use its own requests and hidden panels stop animating at once.',
                     url: 'https://github.com/dima-lur/jsplitter' });
             } else {
                 items.push({ id: 'jsplitter', label: 'JSplitter', ok: true, level: 'required',

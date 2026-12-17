@@ -179,7 +179,7 @@ var tfo = {
 };
 
 // text is Design 1's combined line; title/artist are Design 2's two.
-var cache = { text: "", title: "", artist: "", loved: false, rating: 0 };
+var cache = { text: "", title: "", artist: "", loved: false, hated: false, rating: 0 };
 var metadataRefreshTimers = Object.create(null);
 
 function getHandleKey(h) {
@@ -229,6 +229,7 @@ function refreshCache() {
         cache.title = "Not playing";
         cache.artist = "";
         cache.loved = false;
+        cache.hated = false;
         cache.rating = 0;
         return;
     }
@@ -238,7 +239,9 @@ function refreshCache() {
     cache.text = artist ? (title + "  \u2014  " + artist) : (title || "Unknown title");
     cache.title = title || "Unknown title";
     cache.artist = artist || "";
-    cache.loved = RivageCommands.evaluateLoved(handle);
+    var loveState = RivageCommands.evaluateLoveState(handle);
+    cache.loved = loveState === 1;
+    cache.hated = loveState === -1;
     ratingFormatter = PlaybackStatsSource.isPlaycount2003()
         ? PlaybackStatsSource.tf2003("rating") : tfo.ratingPlaybackStatistics;
     cache.rating = parseRating(evaluateWithHandle(ratingFormatter));
@@ -315,16 +318,18 @@ function setRating(value) {
     }
 }
 
-function toggleLoved() {
-    var result, targetKey;
+// hate: right-click on the heart.
+function toggleLoved(hate) {
+    var result, targetKey, options = { panelTitle: RivageUI.copy.popupTitle("Mini Player") };
     if (!handle) return;
 
-    result = RivageCommands.toggleLoved(handle, { panelTitle: RivageUI.copy.popupTitle("Mini Player") });
+    result = hate === true ? RivageCommands.toggleHated(handle, options) : RivageCommands.toggleLoved(handle, options);
     if (!result.ok) return;
 
     targetKey = getHandleKey(result.metadb);
     if (targetKey === trackKey) {
-        cache.loved = result.loved;
+        cache.loved = result.state === 1;
+        cache.hated = result.state === -1;
         window.Repaint(true);
         // Last.fm Playcount Sync updates its title-format fields asynchronously.
         scheduleMetadataRefresh("love", 500, targetKey);
@@ -713,7 +718,7 @@ var playBtn = makeButton({ id: "play", glyph: playPauseGlyph, onClick: function 
 var nextBtn = makeButton({ id: "next", glyph: RivageUI.icons.next, onClick: function () { fb.Next(); } });
 var loveBtn = makeButton({
     id: "love",
-    glyph: function () { return cache.loved ? RivageUI.icons.heartFill : RivageUI.icons.heart; },
+    glyph: function () { return cache.loved ? RivageUI.icons.heartFill : cache.hated ? RivageUI.icons.heartBroken : RivageUI.icons.heart; },
     enabled: function () { return !!handle; },
     active: function () { return cache.loved; },
     onClick: toggleLoved
@@ -1264,6 +1269,10 @@ function paintSections(gr, area, pad) {
 // Menu - deliberately small; this view exists to get out of the way.
 
 function on_mouse_rbtn_up(x, y) {
+    if (buttonAt(x, y) === loveBtn) {
+        toggleLoved(true);
+        return true;
+    }
     var menu = window.CreatePopupMenu();
     var MENU_ID = { restore: 1, preferences: 2, configure: 3 };
     var id;

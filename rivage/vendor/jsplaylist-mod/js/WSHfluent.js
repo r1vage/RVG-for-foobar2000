@@ -34,6 +34,7 @@ var chars = {
 	check_off:   _icon(0xE739),
 	heart_on:    _icon(0xEB52),
 	heart_off:   _icon(0xEB51),
+	heart_broken: _icon(0xEA92),
 	radio_on:    _icon(0xECCB),
 	radio_off:   _icon(0xECCA),
 	rating_on:   _icon(0xE735),

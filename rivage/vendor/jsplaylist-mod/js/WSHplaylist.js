@@ -233,11 +233,14 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					// present, otherwise from the Last.fm sync component, otherwise from
 					// foo_playcount's local flag. Nothing is ever written to file tags.
 					if (typeof(this.mood) == "undefined") {
-						this.mood = RivageCommands.evaluateLovedHandle(this.metadb) ? 1 : (PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz() ? 0 : (parseInt(loved_tf.EvalWithMetadb(this.metadb), 10) || 0));
+						// 1 loved, -1 hated (Ultimate Playcount 0.18+), 0 neither.
+						var love_state = RivageCommands.evaluateLoveStateHandle(this.metadb);
+						this.mood = love_state !== 0 ? love_state : (PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz() ? 0 : (parseInt(loved_tf.EvalWithMetadb(this.metadb), 10) || 0));
 					};
 					columns.mood = true;
-					var loved_on = (this.mood != 0);
-					var heart_glyph = ICONS.available() ? (loved_on ? chars.heart_on : chars.heart_off) : (g_font_guifx_found ? "v" : String.fromCharCode(60));
+					var loved_on = (this.mood > 0);
+					var hated_on = (this.mood < 0);
+					var heart_glyph = ICONS.available() ? (loved_on ? chars.heart_on : hated_on ? chars.heart_broken : chars.heart_off) : (g_font_guifx_found ? "v" : String.fromCharCode(60));
 					columns.mood_w = gr.CalcTextWidth(heart_glyph, g_font_mood) + zoom(3, g_dpi);
 					p.headerBar.columns[j].minWidth = columns.mood_w + zoom(12, g_dpi);
 					switch (p.headerBar.columns[j].align) {
@@ -256,7 +259,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					if (this.tracktype < 2) {
 						if (loved_on) {
 							var m_color = loved_colour(255);
-						} else if (this.mood_hover) {
+						} else if (this.mood_hover || hated_on) {
 							var m_color = loved_colour(120);
 						} else {
 							var m_color = loved_colour(55);
@@ -1165,7 +1168,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						// (2.10) Loved toggle. Loves/unloves locally AND on Last.fm via the
 						// components' own context commands. No tag writing, ever.
 						if (this.tracktype < 2 && loved_can_write()) {
-							var was_loved = (this.mood != 0);
+							var was_loved = (this.mood > 0);
 							toggle_loved(this.metadb, was_loved);
 							// optimistic repaint; the real value is re-read on the next metadb change
 							this.mood = was_loved ? 0 : 1;
@@ -1205,7 +1208,16 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					p.list.contextMenu(x, y, this.track_index, this.row_index);
 				} else { // track
 					if (this.rating_hover) {}
-					else if (this.mood_hover) {}
+					else if (this.mood_hover) {
+						// Right-click on the heart hates the track, or clears the hate.
+						if (this.tracktype < 2 && this.metadb && PlaybackStatsSource.canHate()) {
+							var hate_result = RivageCommands.toggleHatedHandle(this.metadb);
+							if (hate_result.ok) {
+								this.mood = hate_result.state;
+								full_repaint();
+							};
+						};
+					}
 					else {
 						if (plman.IsPlaylistItemSelected(p.list.playlist, this.track_index)) {}
 						else {

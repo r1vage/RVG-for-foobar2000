@@ -22,7 +22,7 @@ var RVG_RELEASE = {
     name: 'RVG',
     fullName: 'RVG skin for foobar2000',
     author: 'RivaGe',
-    version: '1.0.8'
+    version: '1.0.9'
 };
 
 var RivageUI = (function (existing) {
@@ -1584,6 +1584,7 @@ var RivageUI = (function (existing) {
         timer: '\uE916',
         heart: '\uEB51',
         heartFill: '\uEB52',
+        heartBroken: '\uEA92',
         tag: '\uE8EC',
         convert: '\uE895',
         move: '\uE8DE',

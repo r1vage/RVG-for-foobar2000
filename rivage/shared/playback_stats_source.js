@@ -245,6 +245,16 @@ if (typeof PlaybackStatsSource === 'undefined') {
             return parseFloat(normalised) > 0 || normalised === 'true' || normalised === 'yes' || normalised === 'loved';
         }
 
+        // Ultimate Playcount 0.18+ marks a hated track -1.
+        function isHatedValue(value) {
+            return parseFloat(String(value || '').trim()) < 0;
+        }
+
+        // Only Ultimate Playcount keeps a hate mark.
+        function canHate() {
+            return dataSource === SOURCE_ULTIMATE || isListenBrainz();
+        }
+
         function broadcast() {
             try { window.NotifyOthers(UPDATE, { dataSource: dataSource, upcPrefix: upcPrefix,
                 onlineService: onlineService, listenbrainzUser: listenbrainzUser,
@@ -300,6 +310,8 @@ if (typeof PlaybackStatsSource === 'undefined') {
             setRating2003: setRating2003,
             lovedFields: lovedFields,
             isLovedValue: isLovedValue,
+            isHatedValue: isHatedValue,
+            canHate: canHate,
             // { plays, first, last, added, rating } titleformat strings for the active
             // backend. A copy, so callers may keep it; compare it to spot a switch.
             // history: the other places a play can be recorded, for "smart" views

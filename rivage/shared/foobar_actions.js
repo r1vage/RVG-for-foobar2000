@@ -57,8 +57,11 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
     // The loved functions below need PlaybackStatsSource, which every panel using them loads.
     // Candidates, first one that runs wins. Under Last.fm the mark stays on this computer, so
     // nothing reaches ListenBrainz (older Ultimate Playcount has only the plain command).
-    function ultimateLoveCommands(love) {
-        var plain = "Ultimate Playcount/" + (love ? "Love" : "Unlove");
+    // action: true/"Love", false/"Unlove" or "Hate" (Ultimate Playcount 0.18+; Unlove clears a hate).
+    function ultimateLoveCommands(action) {
+        if (action === true) action = "Love";
+        else if (action === false) action = "Unlove";
+        var plain = "Ultimate Playcount/" + action;
         if (PlaybackStatsSource.isListenBrainz()) return [plain];
         return PlaybackStatsSource.isUltimate() ? [plain + " (this computer only)", plain] : [];
     }
@@ -208,22 +211,33 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         }
     }
 
-    function evaluateLovedHandle(metadb) {
-        var fields, i;
-        if (!metadb) return false;
+    // 1 loved, -1 hated, 0 neither. Any source's love beats a hate.
+    function evaluateLoveStateHandle(metadb) {
+        var fields, i, value, hated = false;
+        if (!metadb) return 0;
 
         fields = PlaybackStatsSource.lovedFields();
         for (i = 0; i < fields.length; i++) {
             try {
                 var tf = lovedFormatters[fields[i]] || (lovedFormatters[fields[i]] = fb.TitleFormat(fields[i]));
-                if (PlaybackStatsSource.isLovedValue(tf.EvalWithMetadb(metadb))) return true;
+                value = tf.EvalWithMetadb(metadb);
+                if (PlaybackStatsSource.isLovedValue(value)) return 1;
+                if (PlaybackStatsSource.isHatedValue(value)) hated = true;
             } catch (e) {}
         }
-        return false;
+        return hated && PlaybackStatsSource.canHate() ? -1 : 0;
+    }
+
+    function evaluateLovedHandle(metadb) {
+        return evaluateLoveStateHandle(metadb) === 1;
+    }
+
+    function evaluateLoveState(fallbackHandle) {
+        return evaluateLoveStateHandle(getLastfmActionHandle(fallbackHandle));
     }
 
     function evaluateLoved(fallbackHandle) {
-        return evaluateLovedHandle(getLastfmActionHandle(fallbackHandle));
+        return evaluateLoveState(fallbackHandle) === 1;
     }
 
     function tryContextCommands(commands, metadb, options) {
@@ -267,7 +281,32 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         }
 
         // Optimistic only; title-format fields remain authoritative.
-        return { ok: true, loved: !wasLoved, metadb: metadb, noTarget: false };
+        return { ok: true, loved: !wasLoved, state: wasLoved ? 0 : 1, metadb: metadb, noTarget: false };
+    }
+
+    // Hates the now-playing (else fallback) track, or clears the hate. Same result shape as toggleLoved.
+    function toggleHated(fallbackHandle, options) {
+        return toggleHatedHandle(getLastfmActionHandle(fallbackHandle), options);
+    }
+
+    // The same for exactly this track.
+    function toggleHatedHandle(metadb, options) {
+        var state, ok;
+        if (!metadb) return { ok: false, loved: false, state: 0, metadb: null, noTarget: true };
+
+        state = evaluateLoveStateHandle(metadb);
+        if (!PlaybackStatsSource.canHate()) {
+            showPopup("Hating a track needs Ultimate Playcount 0.18 or newer as the playback statistics source, or ListenBrainz as the online service.", options);
+            return { ok: false, loved: state === 1, state: state, metadb: metadb, noTarget: false };
+        }
+        // Last.fm has no hate: a loved track is unloved there (foo_scrobbler unloves on ListenBrainz too).
+        if (state === 1) tryContextCommands(COMMANDS.lastfmUnlove, metadb, options);
+        ok = tryContextCommands(ultimateLoveCommands(state === -1 ? "Unlove" : "Hate"), metadb, options);
+        if (!ok) {
+            showPopup("Could not run Ultimate Playcount's Hate command. Hate needs Ultimate Playcount 0.18 or newer.", options);
+            return { ok: false, loved: state === 1, state: state, metadb: metadb, noTarget: false };
+        }
+        return { ok: true, loved: false, state: state === -1 ? 0 : -1, metadb: metadb, noTarget: false };
     }
 
     function openLastfmPreferences(options) {
@@ -331,8 +370,12 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         getLastfmActionHandle: getLastfmActionHandle,
         evaluateLoved: evaluateLoved,
         evaluateLovedHandle: evaluateLovedHandle,
+        evaluateLoveState: evaluateLoveState,
+        evaluateLoveStateHandle: evaluateLoveStateHandle,
         tryContextCommands: tryContextCommands,
         toggleLoved: toggleLoved,
+        toggleHated: toggleHated,
+        toggleHatedHandle: toggleHatedHandle,
         openLastfmPreferences: openLastfmPreferences,
         importLastfmLovedTracks: importLastfmLovedTracks,
         showLovedTracks: showLovedTracks

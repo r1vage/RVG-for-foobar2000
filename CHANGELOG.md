@@ -2,6 +2,16 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [1.0.9] - 2026-12-17
+
+### Added
+
+- **Hate a track** with Ultimate Playcount 0.18 or newer: right-click the heart in the Mini Player, the Playlist's Loved column or the Love button. A hated track shows a broken heart; right-click again to clear it, or click to love it instead. Last.fm has no hate, so a loved track is unloved there. If you changed your Love button before, Hate is in its Last.fm tools menu.
+
+### Changed
+
+- The Health check now suggests JSplitter 4.4.8 or newer.
+
 ## [1.0.8] - 2026-12-17
 
 ### Changed
