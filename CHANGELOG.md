@@ -2,6 +2,12 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- **Track info:** with Ultimate Playcount, the Enhanced section lists every Ultimate Playcount field, including play and skip counts, plays in the last 7, 30 and 365 days, the loved or hated mark, and its Last.fm and ListenBrainz numbers.
+
 ## [1.0.9] - 2026-12-17
 
 ### Added

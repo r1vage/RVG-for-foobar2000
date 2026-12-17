@@ -156,6 +156,22 @@ var sharedAlbumAccent = DEFAULT_UWP_ACCENT;
 var DATA_REFRESH_INTERVALS = [0, 5000, 15000, 30000, 60000];
 var DEFAULT_DATA_REFRESH_MS = 15000;
 
+// Ultimate Playcount's prefixed fields, as of 0.19 (src/main.cpp all_fields).
+var UPC_FIELDS = [
+    'playcount', 'rating', 'loved',
+    'added', 'first_played', 'last_played',
+    'added_ts', 'first_played_ts', 'last_played_ts',
+    'added_ago', 'first_played_ago', 'last_played_ago',
+    'added_ago2', 'first_played_ago2', 'last_played_ago2',
+    'now', 'now_ts', 'plays_7d', 'plays_30d', 'plays_365d', 'played_times_js',
+    'skipcount', 'last_skipped', 'last_skipped_ts',
+    'lastfm_playcount', 'lastfm_loved', 'lastfm_first_played', 'lastfm_last_played',
+    'lastfm_played_times_js', 'lastfm_played_times',
+    'listenbrainz_playcount', 'listenbrainz_first_played', 'listenbrainz_last_played',
+    'listenbrainz_played_times_js', 'listenbrainz_played_times', 'listenbrainz_loved',
+    'listenbrainz_artist_playcount', 'listenbrainz_album_playcount'
+];
+
 var ENHANCED_LASTFM_HIDDEN = 0;
 var ENHANCED_LASTFM_COLLAPSED = 1;
 var ENHANCED_LASTFM_EXPANDED = 2;
@@ -1209,7 +1225,16 @@ function CompactSongInfo(owner) {
             }
         }
 
-        if (this.owner.enhanced_lastfm_mode != ENHANCED_LASTFM_HIDDEN) {
+        if (this.owner.enhanced_lastfm_mode != ENHANCED_LASTFM_HIDDEN &&
+            (PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz())) {
+            // Every field Ultimate Playcount serves under its own prefix.
+            rows = [];
+            for (var u = 0; u < UPC_FIELDS.length; u++) {
+                var upc_field = '%' + PlaybackStatsSource.prefix2003() + UPC_FIELDS[u] + '%';
+                this.add_row(rows, upc_field, this.owner.tf('[' + upc_field + ']') || 'N/A');
+            }
+            this.add_card('ENHANCED ' + PlaybackStatsSource.onlineName().toUpperCase(), rows, 'enhanced_lastfm');
+        } else if (this.owner.enhanced_lastfm_mode != ENHANCED_LASTFM_HIDDEN) {
             rows = [];
             this.add_titleformat_row(rows, '%played_times%');
             this.add_titleformat_row(rows, '%played_times_js%');
