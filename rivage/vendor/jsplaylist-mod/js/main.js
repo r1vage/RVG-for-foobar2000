@@ -318,8 +318,8 @@ function toggle_loved(metadb, currently_loved) {
 	var action = currently_loved ? "Unlove" : "Love";
 
 	// Last.fm side, through whichever installed component has a love command
-	// (Last.fm Playcount Sync, foo_scrobble, ...; see shared\foobar_actions.js)
-	if (properties.lovedSyncLastfm && !PlaybackStatsSource.isListenBrainz()) {
+	// (foo_scrobbler, Last.fm Playcount Sync, foo_scrobble, ...; see shared\foobar_actions.js)
+	if (properties.lovedSyncLastfm) {
 		RivageCommands.tryContextCommands(currently_loved ? RivageCommands.COMMANDS.lastfmUnlove : RivageCommands.COMMANDS.lastfmLove, metadb);
 	};
 

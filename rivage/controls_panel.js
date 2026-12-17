@@ -2478,6 +2478,13 @@ function on_size(width, height) {
     // this one layout pass when its first paint arrives after Show(true).
 }
 
+// JSplitter 4.4.8+: drop the animation timers as soon as the panel is hidden; on_paint restarts them.
+function on_visibility_changed(isVisible) {
+    if (isVisible) return;
+    stopMarqueeTimer();
+    stopSeekbarTickTimer();
+}
+
 function on_paint(gr, x, y, width, height) {
     const flushed = flushVisibleWorkFromPaint();
     const fontsBuilt = ensureFonts();

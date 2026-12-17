@@ -26,6 +26,7 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         musicBrainzByAlbumId: "Tagging/Get tags from MusicBrainz (by MB album ID)",
 
         lastfmLove: Object.freeze([
+            "Scrobbler/Love", // foo_scrobbler: sends to Last.fm and ListenBrainz, whichever is set up
             "Last.fm Playcount Sync/Love",
             "Last.fm Playcount Sync/Love track",
             "Last.fm Playcount Sync/Love tracks",
@@ -33,6 +34,7 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
             "Last.fm/Love" // foo_scrobble, with its "Enable Love and Unlove" option on
         ]),
         lastfmUnlove: Object.freeze([
+            "Scrobbler/Unlove",
             "Last.fm Playcount Sync/Unlove",
             "Last.fm Playcount Sync/Unlove track",
             "Last.fm Playcount Sync/Unlove tracks",
@@ -246,9 +248,9 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         // Evaluate and act on the same snapshot so a track change cannot flip the command.
         wasLoved = evaluateLovedHandle(metadb);
         commands = wasLoved ? COMMANDS.lastfmUnlove : COMMANDS.lastfmLove;
-        // Under ListenBrainz, Ultimate Playcount's Love / Unlove (below) is the whole job:
-        // it sends the mark to ListenBrainz when a user token is set there.
-        ok = !PlaybackStatsSource.isListenBrainz() && tryContextCommands(commands, metadb, options);
+        // Last.fm (and ListenBrainz through foo_scrobbler) whatever the online service; under
+        // ListenBrainz, Ultimate Playcount's Love / Unlove below also sends it there.
+        ok = tryContextCommands(commands, metadb, options);
         // Keep Ultimate Playcount's own mark in step, so the Playlist hearts agree.
         if (tryContextCommands(ultimateLoveCommands(!wasLoved), metadb, options)) ok = true;
 
@@ -257,7 +259,7 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
                 PlaybackStatsSource.isListenBrainz()
                     ? "Could not run Ultimate Playcount's Love / Unlove command. Check that foo_ultimate_playcount is installed."
                     : "Could not find the Last.fm love/unlove context command.\n\n" +
-                    "Install and authorise Last.fm Playcount Sync, then check the shared command labels in shared\\foobar_actions.js.\n\n" +
+                    "Install foo_scrobbler or Last.fm Playcount Sync and sign in to Last.fm, then check the shared command labels in shared\\foobar_actions.js.\n\n" +
                     "Preferences path:\nFile > Preferences > Tools > Last.fm Playcount Sync",
                 options
             );

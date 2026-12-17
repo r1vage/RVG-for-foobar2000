@@ -3252,6 +3252,12 @@ function on_size() {
     dropBrushCache();
 }
 
+// JSplitter 4.4.8+: stop at once when hidden instead of on the next tick; older hosts rely on on_paint to resume.
+function on_visibility_changed(isVisible) {
+    if (isVisible) resumeMeterForVisibility();
+    else suspendMeterForVisibility();
+}
+
 function on_mouse_move(x, y) {
     var prevX = mouseX;
     var prevY = mouseY;

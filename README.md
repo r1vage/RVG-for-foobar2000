@@ -2,7 +2,7 @@
 
 ![RVG for foobar2000](https://i.ibb.co/V0LXzcSz/rvg-for-foobar2000.webp)
 
-**Version 1.0.7** · **Author: RivaGe**
+**Version 1.0.8** · **Author: RivaGe**
 
 RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a very distant descendant of Br3tt's [Curacao](https://www.deviantart.com/br3tt/art/Curacao-v1-0a-Released-104322264) skin I've been using since 2008. The point of it is to be extremely adaptive and customizable - you can add basically any panels and they will be picked up by the skin's panel management engine. Although I've tried to optimize it, this is not a friendly skin for weak computers.
 
@@ -18,7 +18,7 @@ RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a 
 - **Required and recommended\* components:**
 
   - [foo_ui_columns](https://www.foobar2000.org/components/view/foo_ui_columns)
-  - [foo_lastfm_playcount_sync*](https://marc2k3.github.io/component/lastfm-playcount-sync/) or foo_scrobble 2\* with its "Love" and "Unlove" option on, for the Last.fm love button and hearts
+  - [foo_lastfm_playcount_sync*](https://marc2k3.github.io/component/lastfm-playcount-sync/) or foo_scrobble 2\* with its "Love" and "Unlove" option on, for the Last.fm love button and hearts; foo_scrobbler\* sends the love to Last.fm and ListenBrainz
   - [foo_enhanced_playcount*](https://www.foobar2000.org/components/view/foo_enhanced_playcount) - not needed with Ultimate Playcount when its "Also provide Enhanced Playback Statistics fields" option is on
   - either [foo_playcount*](https://www.foobar2000.org/components/view/foo_playcount), [2003_playcount*](https://marc2k3.github.io/component/playcount-2003/) or [Ultimate Playcount*](https://github.com/r1vage/ultimate-playcount) (`foo_ultimate_playcount`) for playback statistics. Ultimate Playcount works like Playcount 2003 but with `%upc_*%` fields, and is picked automatically when installed. It also keeps Last.fm play counts, dates and loved marks, so it can replace foo_enhanced_playcount. Version 0.15.0 or newer also fetches your ListenBrainz listens and loved tracks, which RVG's ListenBrainz option needs.
   - [foo_vis_milk2*](https://www.foobar2000.org/components/view/foo_vis_milk2)
@@ -42,7 +42,7 @@ RVG is a UWP inspired, panel-based foobar2000 skin built for JSPlitter. It is a 
 2. Extract the package so this folder exists: `<foobar2000 profile>\jsplitter\rivage\`.
 3. Keep the folder names as they are; script includes depend on it.
 4. Import Columns UI .fcl file.
-5. Start foobar2000 and **right** click on the top right settings icon to open **RVG Settings**. The release row should show **RVG skin for foobar2000, Version 1.0.7, Author: RivaGe**.
+5. Start foobar2000 and **right** click on the top right settings icon to open **RVG Settings**. The release row should show **RVG skin for foobar2000, Version 1.0.8, Author: RivaGe**.
 6. Disable toolbars for a better look.
 7. Add Last.fm credentials only if you use the Last.fm-backed panels or features.
 8. You can freely copy, move, add and rename panels in Preferences > Columns UI > Layout.

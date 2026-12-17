@@ -1,7 +1,7 @@
 'use strict';
 
-// One request through ActiveX XMLHTTP, for panels that need to cancel a request or read
-// its headers. done(status, body, retryAfter) runs exactly once unless the request
+// One request for panels that need to cancel a request or read its headers: through
+// http.RequestAsync on JSplitter 4.4.8+, else ActiveX XMLHTTP. done(status, body, retryAfter) runs exactly once unless the request
 // is cancelled first; status 0 means it failed or timed out. Returns cancel().
 if (typeof XmlHttpGet === 'undefined') {
     var XmlHttpGet = (function () {
@@ -15,6 +15,43 @@ if (typeof XmlHttpGet === 'undefined') {
         }
 
         function request(method, url, headers, payload, timeoutMs, done) {
+            if (typeof http !== 'undefined' && http && typeof http.RequestAsync === 'function') {
+                return viaHttpTask(method, url, headers, payload, timeoutMs, done);
+            }
+            return viaXmlHttp(method, url, headers, payload, timeoutMs, done);
+        }
+
+        function viaHttpTask(method, url, headers, payload, timeoutMs, done) {
+            var task = null, finished = false;
+            function finish(status, body, retryAfter) {
+                if (finished) return;
+                finished = true;
+                // A throw inside a promise handler would vanish; report it instead.
+                try { done(status, body, retryAfter); } catch (e) { reportFailure('a request callback threw', e); }
+            }
+            try {
+                var options = { Method: method, Headers: headers || {}, Timeout: timeoutMs };
+                if (payload) options.Body = payload;
+                task = http.RequestAsync(url, options);
+                task.Result.then(function (response) {
+                    var retryAfter = response.Headers && response.Headers['retry-after'];
+                    finish(response.Status, response.Body, retryAfter ? String(retryAfter[0]) : '');
+                }, function () {
+                    // AbortError only follows cancel(), which has already finished; the rest is NetworkError.
+                    finish(0, null, '');
+                });
+            } catch (e) {
+                // Deferred so done() never runs before the caller holds cancel().
+                window.SetTimeout(function () { finish(0, null, ''); }, 0);
+            }
+            return function cancel() {
+                if (finished) return;
+                finished = true;
+                if (task) { try { task.Abort(); } catch (e) { } }
+            };
+        }
+
+        function viaXmlHttp(method, url, headers, payload, timeoutMs, done) {
             var http = null, watchdog = null, finished = false;
 
             // XMLHTTP holds the JS ready-state handler through COM while the closure holds

@@ -2,6 +2,13 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [1.0.8] - 2026-12-17
+
+### Changed
+
+- With foo_scrobbler installed, the Love button and the Playlist hearts love or unlove the track on both Last.fm and ListenBrainz (whichever you have set up in foo_scrobbler), whichever online service you picked in RVG.
+- On JSplitter 4.4.8 or newer, the Last.fm, Lyrics and ListenBrainz lookups use JSplitter's own web requests, and the Spectrum, VU meter and playback controls stop animating the moment they are hidden.
+
 ## [1.0.7] - 2026-12-10
 
 ### Changed
