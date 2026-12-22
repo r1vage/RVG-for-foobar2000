@@ -15,7 +15,7 @@ include(fb.ProfilePath + "jsplitter\\rivage\\shared\\musicbrainz_gate.js");
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\serial_request_queue.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\panel_helpers.js');
 
-const PANEL_VERSION = '1.4.1';
+const PANEL_VERSION = '1.5.0';
 
 window.DefineScript(RivageUI.copy.popupTitle('MusicBrainz tagger'), {
     author: 'RivaGe',
@@ -154,6 +154,7 @@ let autoSearch = !!window.GetProperty(PROP + 'Auto search', false);
 let searchTerms = null;
 let tagStyle = normalizeTagStyle(window.GetProperty(PROP + 'Tag name style', 'auto'));
 let dateStyle = normalizeDateStyle(window.GetProperty(PROP + 'Date style', 'full'));
+let plainPunctuation = !!window.GetProperty(PROP + 'Plain punctuation', false);
 let accentMode = normalizeAccentMode(window.GetProperty(PROP + 'Accent mode', 'shared'));
 
 let ww = 0;
@@ -817,6 +818,16 @@ function resolveTagName(info, def, path) {
     return usesId3Names(path) ? def.fbTag : def.tag;
 }
 
+// MusicBrainz writes typographic punctuation; this gives the characters on a keyboard.
+function tidyPunctuation(text) {
+    if (!plainPunctuation) return text;
+    return text
+        .replace(/[\u2018-\u201b\u2032]/g, "'")
+        .replace(/[\u201c-\u201f\u2033]/g, '"')
+        .replace(/[\u2010-\u2015\u2212]/g, '-')
+        .replace(/\u2026/g, '...');
+}
+
 function newValuesFor(def, release, mbTrack) {
     switch (def.id) {
         case 'album': return [cleanSpaces(release.title)];
@@ -935,7 +946,7 @@ function buildFields(release, aligned) {
             const info = infos[i];
             const tagName = resolveTagName(info, def, pairs[i].path);
             const from = currentValues(info, tagName);
-            const to = newValuesFor(def, release, pairs[i].mb).filter(Boolean);
+            const to = newValuesFor(def, release, pairs[i].mb).filter(Boolean).map(tidyPunctuation);
             const willChange = !blocked && to.length > 0 && !sameValues(from, to);
             if (!to.length) empty++;
             if (willChange) {
@@ -1463,7 +1474,7 @@ function paintPairRow(gr, row, y) {
     const numberW = scaleUi(30);
     const half = Math.max(scaleUi(40), Math.round((ww - PAD * 2 - numberW - scaleUi(28)) / 2));
     const mbTitle = pair.mb
-        ? cleanSpaces((pair.mb.track || {}).title || ((pair.mb.track || {}).recording || {}).title)
+        ? tidyPunctuation(cleanSpaces((pair.mb.track || {}).title || ((pair.mb.track || {}).recording || {}).title))
         : '(no matching track)';
     const titleField = fields.find(function (f) { return f.def.id === 'title'; });
     const retitled = !!titleField && !!titleField.perTrack[row.index]
@@ -1914,6 +1925,11 @@ function getTaggerSettings() {
             hint: 'Applies to Date only. Original release date is always written in full. MusicBrainz often knows only the year anyway, in which case both settings write the same thing.'
         },
         {
+            id: 'plainPunctuation', label: 'Use plain punctuation', type: 'bool', value: plainPunctuation,
+            section: 'Options',
+            hint: 'Writes curly quotes and apostrophes as straight ones, the one-character ellipsis as three periods, and special dashes and hyphens as the ordinary hyphen.'
+        },
+        {
             id: 'tagStyle', label: 'Tag name style', type: 'choice', value: tagStyle,
             section: 'Options', choiceValueType: 'string',
             choices: [
@@ -1980,6 +1996,13 @@ function applyTaggerSetting(settingId, value) {
             if (next === dateStyle) return;
             window.SetProperty(PROP + 'Date style', next);
             dateStyle = next;
+            rebuildReviewFields();
+            return;
+        case 'plainPunctuation':
+            next = !!value;
+            if (next === plainPunctuation) return;
+            window.SetProperty(PROP + 'Plain punctuation', next);
+            plainPunctuation = next;
             rebuildReviewFields();
             return;
         case 'accentMode':

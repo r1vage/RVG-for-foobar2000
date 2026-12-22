@@ -24,7 +24,7 @@ window.EraseOnRepaint = false;
 
 window.DefineScript(RivageUI.copy.popupTitle('Rewind'), {
     author: 'RivaGe',
-    version: '1.5.0',
+    version: '1.6.0',
     features: {
         drag_n_drop: false,
         grab_focus: false
@@ -547,11 +547,14 @@ function requestCoverArt(handle, artId, key, round, fallback) {
     }
 }
 
+function coverHandle(kind, entry) {
+    var track = index.tracks[kind === 'artist' ? byPlays(entry.tracks)[0] : entry.tracks[0]];
+    return track ? index.handles[track.libraryIndex] : null;
+}
+
 function requestCover(kind, entry, key) {
     if (coverPending.size >= COVER_PENDING_MAX) return;
-    var trackIndex = kind === 'artist' ? byPlays(entry.tracks)[0] : entry.tracks[0];
-    var track = index.tracks[trackIndex];
-    var handle = track ? index.handles[track.libraryIndex] : null;
+    var handle = coverHandle(kind, entry);
     if (!handle) { coverCache.set(key, null); return; }
     coverCache.set(key, undefined);
     var ok = kind === 'artist'
@@ -583,8 +586,7 @@ function coverMask(size, round) {
     return mask;
 }
 
-function makeThumb(image, round) {
-    var size = coverSize();
+function makeThumb(image, round, size) {
     try {
         var side = Math.min(image.Width, image.Height);
         var cropped = image.Clone(Math.floor((image.Width - side) / 2), Math.floor((image.Height - side) / 2), side, side);
@@ -620,7 +622,7 @@ function on_get_album_art_done(handle, artId, image) {
         // No artist picture: fall back to the front cover of the same track.
         if (!image && want.fallback && requestCoverArt(want.fallback, ART_FRONT, want.key, want.round, null)) continue;
         var shape = want.round ? 'round' : 'square';
-        if (thumbs[shape] === undefined) thumbs[shape] = image ? makeThumb(image, want.round) : null;
+        if (thumbs[shape] === undefined) thumbs[shape] = image ? makeThumb(image, want.round, coverSize()) : null;
         storeCover(want.key, thumbs[shape]);
     }
     if (window.IsVisible) window.RepaintRect(layout.viewport.x, layout.viewport.y, layout.viewport.w, layout.viewport.h);
@@ -881,14 +883,16 @@ function delta(current, previous) {
         : { text: '\u25BC ' + Math.abs(rounded) + '%', colour: downColour() };
 }
 
-function layoutMetrics(s, width, y) {
-    var gap = scaleUi(GAP);
-    var perRow = width >= scaleUi(560) ? 4 : 2;
-    var tileW = Math.floor((width - gap * (perRow - 1)) / perRow);
-    var tileH = scaleUi(70);
+function streakTile(s) {
+    var streak = s.longestStreak;
+    return { label: 'LONGEST STREAK', value: plural(streak.days, 'day', 'days'),
+        change: delta(streak.days, prevSummary && prevSummary.longestStreak.days),
+        sub: streak.days ? 'ending ' + formatDate(dateFromDayNumber(streak.endDay), false) : '' };
+}
+
+function metricTiles(s) {
     var period = summaryPeriod;
     var spanDays = Math.max(1, Math.round((period.to - period.from) / DAY_MS));
-    var streak = s.longestStreak;
     var p = prevSummary;
     var vs = p && period.prev ? 'vs ' + period.prev.label : '';
     var tiles = [
@@ -903,10 +907,17 @@ function layoutMetrics(s, width, y) {
         tiles.push({ label: 'FIRST HEARD', value: s.firstPlay && isFinite(s.firstPlay) ? formatDate(new Date(s.firstPlay), false) : '-',
             sub: percentOf(s.plays, periodTotalPlays()) + ' of all plays in this period' });
     } else {
-        tiles.push({ label: 'LONGEST STREAK', value: plural(streak.days, 'day', 'days'),
-            change: delta(streak.days, p && p.longestStreak.days),
-            sub: streak.days ? 'ending ' + formatDate(dateFromDayNumber(streak.endDay), false) : '' });
+        tiles.push(streakTile(s));
     }
+    return tiles;
+}
+
+function layoutMetrics(s, width, y) {
+    var gap = scaleUi(GAP);
+    var perRow = width >= scaleUi(560) ? 4 : 2;
+    var tileW = Math.floor((width - gap * (perRow - 1)) / perRow);
+    var tileH = scaleUi(70);
+    var tiles = metricTiles(s);
     for (var i = 0; i < tiles.length; i++) {
         var col = i % perRow;
         var row = Math.floor(i / perRow);
@@ -949,20 +960,23 @@ function layoutColumns(cards, width, y) {
     return bottom;
 }
 
+// Move since the previous period's ranking, as { text, colour }, or null.
+function rankChange(ranks, key, position) {
+    if (!ranks) return null;
+    var before = ranks[key];
+    if (!before) return { text: 'new', colour: currentAccent() };
+    if (before > position) return { text: '\u25B2' + (before - position), colour: upColour() };
+    if (before < position) return { text: '\u25BC' + (position - before), colour: downColour() };
+    return null;
+}
+
 function layoutRows(card) {
     var rect = card.rect;
     var ranks = prevSummary && !card.noRanks ? prevSummary.ranks[card.kind] : null;
     for (var r = 0; r < card.entries.length; r++) {
         var entry = card.entries[r];
-        var change = null;
-        if (ranks) {
-            var before = ranks[entry.key];
-            if (!before) change = { text: 'new', colour: currentAccent() };
-            else if (before > r + 1) change = { text: '\u25B2' + (before - r - 1), colour: upColour() };
-            else if (before < r + 1) change = { text: '\u25BC' + (r + 1 - before), colour: downColour() };
-        }
         layout.hits.push({
-            kind: card.kind, entry: entry, rank: r + 1, change: change,
+            kind: card.kind, entry: entry, rank: r + 1, change: rankChange(ranks, entry.key, r + 1),
             cover: settings.showCovers ? coverKeyOf(card.kind, entry) : '',
             max: card.entries[0].plays,
             rect: RivageUI.rect(rect.x + scaleUi(6), rect.y + scaleUi(SECTION_HEADER) + r * scaleUi(ROW),
@@ -1208,6 +1222,7 @@ var mouseX = -1;
 var mouseY = -1;
 
 function statusText() {
+    if (exporting) return 'saving image\u2026';
     if (buildState === 'building') {
         return (index ? 'updating\u2026 ' : 'reading\u2026 ') + Math.round(buildProgress * 100) + '%';
     }
@@ -1572,70 +1587,79 @@ function on_paint(gr) {
 }
 
 // ---------------------------------------------------------------------------
-// Export: the current period as a 1080 x 1350 PNG card (portrait, the size
-// social apps show uncropped), saved under the profile folder. Nothing is
-// uploaded. Drawn in 540 x 675 design units at 2x; text goes through GDI+
+// Export: the current period as one long PNG (1080 px wide, as tall as its
+// content) with every section Rewind has, saved under the profile folder. Nothing
+// is uploaded. Laid out in 540-wide design units at 2x; text goes through GDI+
 // DrawString because GDI text leaves the alpha channel of a bitmap empty.
 
-var EXPORT_W = 1080;
-var EXPORT_H = 1350;
+var EXPORT_W = 540;
 var EXPORT_K = 2;
+var EXPORT_MARGIN = 24;
+var EXPORT_GAP = 8;
+var EXPORT_COVER = 28;
+var EXPORT_MIN_ROWS = 10;
+var EXPORT_COVERS_MS = 20000;   // save with the covers found so far after this long
 var EXPORT_DIR = fb.ProfilePath + 'rvg-exports\\';
+var exporting = false;
+
+function exportUnits(value) {
+    return Math.round(value * EXPORT_K);
+}
 
 // StringFormat: alignment << 28 | line alignment << 24 | trimming << 20 | flags.
-function exportTextFlags(align) {
-    return ((align || 0) << 28) | (1 << 24) | (3 << 20) | 0x1000;
+// Chart labels sit in boxes as narrow as their text, so they may spill over instead
+// of being cut.
+function exportTextFlags(align, spill) {
+    return ((align || 0) << 28) | (1 << 24) | (spill ? 0x5000 : (3 << 20) | 0x1000);
 }
 
-function exportCover(kind, entry, size) {
-    if (!index || !entry || !entry.tracks || !entry.tracks.length) return null;
-    var trackIndex = kind === 'artist' ? byPlays(entry.tracks)[0] : entry.tracks[0];
-    var track = index.tracks[trackIndex];
-    var handle = track ? index.handles[track.libraryIndex] : null;
-    if (!handle) return null;
-    var image = null;
-    try {
-        if (kind === 'artist') image = utils.GetAlbumArtV2(handle, ART_ARTIST, false);
-        if (!image) image = utils.GetAlbumArtV2(handle, ART_FRONT, false);
-    } catch (e) {
-        image = null;
-    }
-    if (!image) return null;
-    try {
-        var side = Math.min(image.Width, image.Height);
-        var cropped = image.Clone(Math.floor((image.Width - side) / 2), Math.floor((image.Height - side) / 2), side, side);
-        var thumb = cropped.Resize(size, size, 7);
-        var mask = coverMask(size, kind === 'artist');
-        if (mask) thumb.ApplyMask(mask);
-        return thumb;
-    } catch (e2) {
-        return null;
-    }
-}
-
-function exportFileName() {
+function exportFileName(subject) {
     var d = new Date();
     var pad = function (n) { return (n < 10 ? '0' : '') + n; };
-    var subject = (focusArtist() ? focusArtist().label + ' ' : '') + summaryPeriod.label;
-    subject = subject.replace(/[\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    subject = subject.replace(/[\x00-\x1f\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
     return 'Rewind - ' + subject + ' - ' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
         pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.png';
 }
 
-function exportImage() {
-    var s = index ? ensureSummary() : null;
-    if (!s || !s.plays) return;
-    var k = EXPORT_K;
-    var u = function (v) { return Math.round(v * k); };
+// The panel's own heatmap geometry, worked out at the image's scale.
+function exportHeatmap(s, width, font) {
+    var own = { layout: layout, scale: uiScale, font: fonts.tiny };
+    layout = { blocks: [] };
+    uiScale = EXPORT_K;
+    fonts.tiny = font;
+    try {
+        layoutHeatmap(s, exportUnits(width), 0);
+        layout.heat.title = layout.blocks[0].title;
+        return layout.heat;
+    } finally {
+        layout = own.layout;
+        uiScale = own.scale;
+        fonts.tiny = own.font;
+    }
+}
+
+// Everything the image needs, taken now: covers load afterwards, and the period,
+// the index or the theme can change meanwhile.
+// Returns { height, fileName, wanted, covers, paint(gr) }: wanted maps a cover key to
+// { round, handle }, and covers holds the pictures paint() finds.
+function composeExport() {
+    ensureSummary();
+    var u = exportUnits;
+    var period = summaryPeriod;
+    var focus = focusArtist();
+    var ranks = prevSummary ? prevSummary.ranks : {};
+    var options = { limit: Math.max(EXPORT_MIN_ROWS, settings.topCount), artistKey: focus ? focus.key : '' };
+    var s = RivageListeningIndex.summarise(index, period.from, period.to, options);
+
     var family = hostInfo.fontFamily || 'Segoe UI';
     var f = {
         eyebrow: RivageUI.font(family, u(11), 1),
         title: RivageUI.font(family, u(30), 1),
         sub: RivageUI.font(family, u(13), 0),
-        figure: RivageUI.font(family, u(22), 1),
+        figure: RivageUI.font(family, u(20), 1),
         label: RivageUI.font(family, u(10), 1),
+        tiny: RivageUI.font(family, u(10), 0),
         rowTitle: RivageUI.font(family, u(13), 1),
-        rowSub: RivageUI.font(family, u(11), 0),
         small: RivageUI.font(family, u(11), 0),
         section: RivageUI.font(family, u(14), 1)
     };
@@ -1645,128 +1669,290 @@ function exportImage() {
     var text = RivageUI.opaque(theme.textPrimary);
     var muted = RivageUI.opaque(theme.textMuted);
     var empty = RivageUI.mix(card, text, theme.dark ? 0.07 : 0.06);
+    var heatColours = [0, 1, 2, 3, 4].map(function (level) { return RivageUI.opaque(heatColour(level)); });
     var exportPainter = RivageUI.createPainter({ scale: u, theme: theme });
-    var coverPx = u(28);
-    var focus = focusArtist();
 
-    var img = gdi.CreateImage(EXPORT_W, EXPORT_H);
-    var gr = img.GetGraphics();
-    try {
-        gr.SetTextRenderingHint(4);
-        var draw = function (str, font, colour, x, y, w, h, align) {
-            gr.DrawString(String(str), font, colour, u(x), u(y), u(w), u(h), exportTextFlags(align));
-        };
-        var box = function (x, y, w, h) {
-            exportPainter.card(gr, RivageUI.rect(u(x), u(y), u(w), u(h)), { fill: card, border: true });
-        };
+    var innerW = EXPORT_W - EXPORT_MARGIN * 2;
+    var colW = (innerW - EXPORT_GAP) / 2;
+    var wanted = new Map();
+    var covers = new Map();
+    var cards = [];
+    var gr = null;   // set by paint()
 
-        gr.FillSolidRect(0, 0, EXPORT_W, EXPORT_H, bg);
-        gr.FillGradRect(0, 0, EXPORT_W, u(200), 90, RivageUI.mix(bg, accent, 0.28), bg);
+    function widthOf(str, font) {
+        return RivageUI.measureText(str, font, true) / EXPORT_K;
+    }
+    function draw(str, font, colour, x, y, w, h, align, spill) {
+        gr.DrawString(String(str), font, colour, u(x), u(y), u(w), u(h), exportTextFlags(align, spill));
+    }
+    function sectionTitle(title, right, x, y, w) {
+        var rightW = right ? widthOf(right, f.small) + 12 : 0;
+        draw(title, f.section, text, x + 12, y + 8, w - 24 - rightW, 20, 0);
+        if (right) draw(right, f.small, muted, x + w - 12 - rightW, y + 8, rightW, 20, 2);
+    }
 
-        // Header
-        draw('REWIND', f.eyebrow, accent, 24, 26, 492, 16, 0);
-        draw(focus ? focus.label : summaryPeriod.label, f.title, text, 24, 42, 492, 40, 0);
-        draw((focus ? summaryPeriod.label + '  \u00B7  ' : '') + sourceLabel(settings.source), f.sub, muted, 24, 82, 492, 20, 0);
+    // Figures
+    var tiles = metricTiles(s);
+    var p = prevSummary;
+    var countTile = function (label, key) {
+        return { label: label, value: formatInteger(s[key]), change: delta(s[key], p && p[key]), sub: '' };
+    };
+    if (focus) {
+        tiles[3].sub = '';
+        tiles.push(countTile('TRACKS', 'distinctTracks'), countTile('ALBUMS', 'distinctAlbums'),
+            streakTile(s), { label: 'SHARE OF PLAYS', value: percentOf(s.plays, periodTotalPlays()), sub: '' });
+    } else {
+        tiles.push(countTile('ARTISTS', 'distinctArtists'), countTile('ALBUMS', 'distinctAlbums'),
+            countTile('TRACKS', 'distinctTracks'),
+            { label: 'BUSIEST DAY', value: plural(s.busiestDay.plays, 'play', 'plays'),
+                sub: formatDate(dateFromDayNumber(s.busiestDay.day), false) });
+    }
+    var tileW = (innerW - 3 * EXPORT_GAP) / 4;
+    var tileH = 74;
+    function paintTile(tile, x, y) {
+        var w = tileW - 16;
+        exportPainter.card(gr, RivageUI.rect(u(x), u(y), u(tileW), u(tileH)), { fill: card, border: true });
+        draw(tile.label, f.label, muted, x + 8, y + 8, w, 14, 0);
+        // A long value (a date, six-figure plays) gets a smaller font rather than being cut off.
+        draw(tile.value, widthOf(tile.value, f.figure) + 8 > w ? f.section : f.figure, text, x + 8, y + 23, w, 28, 0);
+        if (tile.change) draw(tile.change.text, f.tiny, RivageUI.opaque(tile.change.colour), x + 8, y + 52, w, 14, 0);
+        // A note that would be cut off says nothing useful in a picture.
+        else if (tile.sub && widthOf(tile.sub, f.tiny) + 6 <= w) draw(tile.sub, f.tiny, muted, x + 8, y + 52, w, 14, 0);
+    }
 
-        // Figures
-        var tiles = [
-            ['PLAYS', formatInteger(s.plays)],
-            ['LISTENING TIME', formatInteger(s.listeningHours) + ' h'],
-            ['ACTIVE DAYS', formatInteger(s.activeDays)],
-            focus
-                ? ['SHARE OF PLAYS', percentOf(s.plays, periodTotalPlays())]
-                : ['LONGEST STREAK', plural(s.longestStreak.days, 'day', 'days')]
-        ];
-        var tileW = (492 - 3 * 8) / 4;
-        for (var t = 0; t < tiles.length; t++) {
-            var tx = 24 + t * (tileW + 8);
-            box(tx, 114, tileW, 62);
-            draw(tiles[t][0], f.label, muted, tx + 10, 122, tileW - 20, 14, 0);
-            draw(tiles[t][1], f.figure, text, tx + 10, 138, tileW - 20, 30, 0);
-        }
+    // Cards go into the shorter of two columns; full-width ones start below both.
+    var tilesTop = 114;
+    var bottoms = [0, 0];
+    bottoms[0] = bottoms[1] = tilesTop + Math.ceil(tiles.length / 4) * (tileH + EXPORT_GAP);
+    function place(height, full, paint) {
+        var column = !full && bottoms[1] < bottoms[0] ? 1 : 0;
+        var y = full ? Math.max(bottoms[0], bottoms[1]) : bottoms[column];
+        cards.push({ x: EXPORT_MARGIN + column * (colW + EXPORT_GAP), y: y, w: full ? innerW : colW, h: height, paint: paint });
+        if (full) bottoms[0] = bottoms[1] = y + height + EXPORT_GAP;
+        else bottoms[column] = y + height + EXPORT_GAP;
+    }
 
-        var list = function (title, kind, entries, x, y, w, rows) {
-            var rowH = 34;
-            box(x, y, w, 34 + rows * rowH + 6);
-            draw(title, f.section, text, x + 12, y + 8, w - 24, 20, 0);
-            var n = Math.min(rows, entries.length);
-            for (var r = 0; r < n; r++) {
+    // note(entry, position) gives the small { text, colour } under a play count, or null.
+    function addList(title, kind, entries, full, note) {
+        if (!entries.length) return;
+        var rowH = 34;
+        var keys = entries.map(function (entry) {
+            var key = coverKeyOf(kind, entry);
+            var handle = key ? coverHandle(kind, entry) : null;
+            if (handle && !wanted.has(key)) wanted.set(key, { round: kind === 'artist', handle: handle });
+            return key;
+        });
+        place(34 + entries.length * rowH + 6, full, function (x, y, w) {
+            sectionTitle(title, '', x, y, w);
+            for (var r = 0; r < entries.length; r++) {
                 var e = entries[r];
                 var ry = y + 34 + r * rowH;
-                draw(String(r + 1), f.small, muted, x + 8, ry, 18, rowH, 1);
-                var cx = x + 30;
-                var cover = exportCover(kind, e, coverPx);
-                if (cover) {
-                    gr.DrawImage(cover, u(cx), u(ry + 3), coverPx, coverPx, 0, 0, cover.Width, cover.Height);
-                } else if (kind === 'artist') {
-                    gr.SetSmoothingMode(4);
-                    gr.FillEllipse(u(cx), u(ry + 3), coverPx - 1, coverPx - 1, empty);
-                    gr.SetSmoothingMode(0);
-                } else {
-                    gr.FillSolidRect(u(cx), u(ry + 3), coverPx, coverPx, empty);
+                draw(String(r + 1), f.small, muted, x + 6, ry, 22, rowH, 1);
+                var lx = x + 30;
+                if (keys[r]) {
+                    paintExportCover(covers.get(keys[r]), kind === 'artist', lx, ry + 3);
+                    lx += EXPORT_COVER + 8;
                 }
-                var lx = cx + 36;
-                var countW = 44;
-                var lw = x + w - 10 - countW - lx;
+                var right = x + w - 10;
+                var count = formatInteger(e.plays);
+                var countW = widthOf(count, f.small) + 8;
+                var extra = note(e, r + 1);
+                var extraW = extra ? widthOf(extra.text, f.tiny) + 8 : 0;
+                draw(count, f.small, muted, right - countW, ry + (extra ? 2 : 0), countW, extra ? 17 : rowH, 2);
+                if (extra) draw(extra.text, f.tiny, RivageUI.opaque(extra.colour), right - extraW, ry + 17, extraW, 15, 2);
                 if (e.sub) {
-                    draw(e.label, f.rowTitle, text, lx, ry + 2, lw, 17, 0);
-                    draw(e.sub, f.rowSub, muted, lx, ry + 17, lw, 15, 0);
+                    draw(e.label, f.rowTitle, text, lx, ry + 2, right - countW - lx, 17, 0);
+                    draw(e.sub, f.small, muted, lx, ry + 17, right - extraW - lx, 15, 0);
                 } else {
-                    draw(e.label, f.rowTitle, text, lx, ry, lw, rowH, 0);
-                }
-                draw(formatInteger(e.plays), f.small, muted, x + w - 10 - countW, ry, countW, rowH, 2);
-            }
-            if (!n) draw('Nothing in this period', f.rowSub, muted, x + 12, y + 34, w - 24, rowH, 0);
-        };
-
-        var colW = (492 - 8) / 2;
-        if (focus) {
-            list('Top tracks', 'track', s.topTracks, 24, 188, colW, 5);
-            list('Top albums', 'album', s.topAlbums, 24 + colW + 8, 188, colW, 5);
-            var series = trendSeries(s);
-            if (series.values.length >= 2) {
-                var ty = 408;
-                box(24, ty, 492, 196);
-                draw(series.byYear ? 'Plays per year' : 'Plays per month', f.section, text, 36, ty + 8, 468, 20, 0);
-                var max = 0;
-                var i;
-                for (i = 0; i < series.values.length; i++) max = Math.max(max, series.values[i]);
-                var slot = 468 / series.values.length;
-                var every = Math.ceil(series.values.length / 14);
-                var bw = Math.max(0.5, slot * 0.7);
-                for (i = 0; i < series.values.length; i++) {
-                    var bx = 36 + i * slot + (slot - bw) / 2;
-                    var bh = max ? 130 * series.values[i] / max : 0;
-                    gr.FillSolidRect(u(bx), u(ty + 38), Math.max(1, u(bw)), u(130), empty);
-                    if (bh > 0) {
-                        gr.FillSolidRect(u(bx), u(ty + 38 + 130 - bh), Math.max(1, u(bw)), Math.max(2, u(bh)),
-                            series.values[i] === max ? accent : RivageUI.withAlpha(accent, 150));
-                    }
-                    if (i % every === 0) draw(series.labels[i], f.rowSub, muted, bx - 12, ty + 170, bw + 24, 18, 1);
+                    draw(e.label, f.rowTitle, text, lx, ry, right - Math.max(countW, extraW) - lx, rowH, 0);
                 }
             }
+        });
+    }
+    function paintExportCover(cover, round, x, y) {
+        var size = u(EXPORT_COVER);
+        if (cover) {
+            gr.DrawImage(cover, u(x), u(y), size, size, 0, 0, cover.Width, cover.Height);
+        } else if (round) {
+            gr.SetSmoothingMode(4);
+            gr.FillEllipse(u(x), u(y), size - 1, size - 1, empty);
+            gr.SetSmoothingMode(0);
         } else {
-            list('Top artists', 'artist', s.topArtists, 24, 188, colW, 5);
-            list('Top albums', 'album', s.topAlbums, 24 + colW + 8, 188, colW, 5);
-            list('Top tracks', 'track', s.topTracks, 24, 408, 492, 5);
+            gr.FillSolidRect(u(x), u(y), size, size, empty);
         }
-
-        draw('foobar2000  \u00B7  RVG', f.small, muted, 24, 640, 240, 18, 0);
-        draw(formatDate(new Date(summaryPeriod.from), false) + ' \u2013 ' + formatDate(new Date(summaryPeriod.to - 1), false),
-            f.small, muted, 276, 640, 240, 18, 2);
-    } finally {
-        img.ReleaseGraphics(gr);
     }
 
-    var path = EXPORT_DIR + exportFileName();
+    function addBars(title, right, values, labels, full, chartH) {
+        var max = Math.max.apply(null, values);
+        // A picture has no tooltips, so full-width charts print their numbers.
+        var numbersH = full ? 16 : 0;
+        place(34 + numbersH + chartH + 26, full, function (x, y, w) {
+            sectionTitle(title, right, x, y, w);
+            var slot = (w - 24) / values.length;
+            var barW = Math.max(0.5, slot * 0.7);
+            var every = Math.ceil(28 / slot);
+            var top = y + 34 + numbersH;
+            for (var i = 0; i < values.length; i++) {
+                var bx = x + 12 + i * slot + (slot - barW) / 2;
+                var barH = max ? chartH * values[i] / max : 0;
+                gr.FillSolidRect(u(bx), u(top), Math.max(1, u(barW)), u(chartH), empty);
+                if (barH > 0) {
+                    var px = Math.max(2, u(barH));
+                    gr.FillSolidRect(u(bx), u(top + chartH) - px, Math.max(1, u(barW)), px,
+                        values[i] === max ? accent : RivageUI.withAlpha(accent, 150));
+                }
+                if (i % every) continue;
+                if (full) draw(formatInteger(values[i]), f.tiny, muted, bx - 12, top - 17, barW + 24, 14, 1, true);
+                draw(labels[i], f.small, muted, bx - 12, top + chartH + 4, barW + 24, 16, 1, true);
+            }
+        });
+    }
+
+    function addHeatmap() {
+        var heat = exportHeatmap(s, innerW, f.tiny);
+        var busiest = 'Busiest: ' + formatDate(dateFromDayNumber(s.busiestDay.day), true) + '  \u00B7  ' +
+            plural(s.busiestDay.plays, 'play', 'plays');
+        place(heat.rect.h / EXPORT_K, true, function (x, y, w) {
+            sectionTitle(heat.title, busiest, x, y, w);
+            heat.labels.forEach(function (label) {
+                draw(label.text, f.tiny, muted, x + label.x / EXPORT_K, y + label.y / EXPORT_K, label.w / EXPORT_K,
+                    label.h ? label.h / EXPORT_K : 16, label.right ? 2 : (label.center ? 1 : 0), true);
+            });
+            heat.cells.forEach(function (cell) {
+                gr.FillSolidRect(u(x) + cell.x, u(y) + cell.y, cell.w, cell.h, heatColours[cell.level]);
+            });
+            var ly = y + heat.legendY / EXPORT_K;
+            var lx = x + w - 14 - 30;
+            draw('More', f.tiny, muted, lx, ly, 30, 20, 2, true);
+            for (var level = 4; level >= 0; level--) {
+                lx -= 13;
+                gr.FillSolidRect(u(lx), u(ly + 5), u(10), u(10), heatColours[level]);
+            }
+            draw('Less', f.tiny, muted, lx - 34, ly, 30, 20, 2, true);
+        });
+    }
+
+    var none = function () { return null; };
+    var moved = function (kind) {
+        return function (entry, position) { return rankChange(ranks[kind], entry.key, position); };
+    };
+    // Saved from the Heatmap tab, the image opens with the heatmap.
+    var heatmapFirst = settings.view === View.HEATMAP && !focus;
+    if (heatmapFirst) addHeatmap();
+    if (focus) {
+        addList('Top tracks', 'track', s.topTracks, false, moved('track'));
+        addList('Top albums', 'album', s.topAlbums, false, moved('album'));
+    } else {
+        addList('Top artists', 'artist', s.topArtists, false, moved('artist'));
+        addList('Top albums', 'album', s.topAlbums, false, moved('album'));
+        addList('Top tracks', 'track', s.topTracks, true, moved('track'));
+        addList('Top genres', 'genre', s.topGenres, false, moved('genre'));
+    }
+    // Over All time every artist is new and nothing came before to come back from.
+    if (period.id !== 'all') {
+        if (!focus) addList('New artists', 'artist', s.discoveries, false, none);
+        addList('Comebacks', 'album', RivageListeningIndex.comebacks(index, period.from, period.to, options), false,
+            function (entry) { return { text: 'after ' + gapText(entry.gapMs), colour: muted }; });
+    }
+    var weekdays = [], weekdayLabels = [];
+    for (var i = 0; i < 7; i++) {
+        var day = ((settings.weekStartsMonday ? 1 : 0) + i) % 7;
+        weekdays.push(s.weekdays[day]);
+        weekdayLabels.push(WEEKDAYS_SHORT[day]);
+    }
+    var topDay = s.weekdays.indexOf(Math.max.apply(null, s.weekdays));
+    var topHour = s.hours.indexOf(Math.max.apply(null, s.hours));
+    addBars('By weekday', 'most on ' + WEEKDAYS_LONG[topDay], weekdays, weekdayLabels, false, 70);
+    addBars('By hour', 'busiest ' + topHour + ':00\u2013' + (topHour + 1) + ':00', s.hours, s.hours.map(function (n, hour) { return hour; }),
+        false, 70);
+    var series = trendSeries(s);
+    // A single month has nothing to show over time.
+    if (series.values.length > 1) {
+        addBars(series.byYear ? 'Plays per year' : 'Plays per month', '', series.values, series.labels, true, 110);
+    }
+    if (!heatmapFirst) addHeatmap();
+
+    var subtitle = [sourceLabel(settings.source)];
+    if (focus) subtitle.unshift(period.label);
+    if (prevSummary) subtitle.push('vs ' + period.prev.label);
+    var footerY = Math.max(bottoms[0], bottoms[1]) + 8;
+    var height = footerY + 18 + EXPORT_MARGIN;
+    return {
+        height: height,
+        fileName: exportFileName((focus ? focus.label + ' ' : '') + period.label),
+        wanted: wanted,
+        covers: covers,
+        paint: function (graphics) {
+            gr = graphics;
+            gr.SetTextRenderingHint(4);
+            gr.FillSolidRect(0, 0, u(EXPORT_W), u(height), bg);
+            gr.FillGradRect(0, 0, u(EXPORT_W), u(200), 90, RivageUI.mix(bg, accent, 0.28), bg);
+            draw('REWIND', f.eyebrow, accent, EXPORT_MARGIN, 26, innerW, 16, 0);
+            draw(focus ? focus.label : period.label, f.title, text, EXPORT_MARGIN, 42, innerW, 40, 0);
+            draw(subtitle.join('  \u00B7  '), f.sub, muted, EXPORT_MARGIN, 82, innerW, 20, 0);
+            tiles.forEach(function (tile, n) {
+                paintTile(tile, EXPORT_MARGIN + n % 4 * (tileW + EXPORT_GAP), tilesTop + Math.floor(n / 4) * (tileH + EXPORT_GAP));
+            });
+            cards.forEach(function (c) {
+                exportPainter.card(gr, RivageUI.rect(u(c.x), u(c.y), u(c.w), u(c.h)), { fill: card, border: true });
+                c.paint(c.x, c.y, c.w);
+            });
+            draw('foobar2000  \u00B7  RVG', f.small, muted, EXPORT_MARGIN, footerY, innerW / 2, 18, 0);
+            draw(formatDate(new Date(period.from), false) + ' \u2013 ' + formatDate(new Date(period.to - 1), false),
+                f.small, muted, EXPORT_MARGIN + innerW / 2, footerY, innerW / 2, 18, 2);
+        }
+    };
+}
+
+// One at a time, so dozens of full-size covers are never in memory together, and
+// without holding up foobar2000. A cover that is missing or fails leaves its
+// placeholder; a stalled one cannot hold the image back past EXPORT_COVERS_MS.
+async function loadExportCovers(wanted, covers) {
+    var late = false;
+    var timer = null;
+    var limit = new Promise(function (resolve) {
+        timer = window.SetTimeout(function () { late = true; resolve(null); }, EXPORT_COVERS_MS);
+    });
+    for (var pair of wanted) {
+        var want = pair[1];
+        var artIds = want.round ? [ART_ARTIST, ART_FRONT] : [ART_FRONT];
+        for (var i = 0; i < artIds.length && !covers.has(pair[0]); i++) {
+            try {
+                var art = await Promise.race([utils.GetAlbumArtAsyncV2(window.ID, want.handle, artIds[i], false), limit]);
+                var thumb = art && art.image ? makeThumb(art.image, want.round, exportUnits(EXPORT_COVER)) : null;
+                if (thumb) covers.set(pair[0], thumb);
+            } catch (e) { }
+            if (late || !exporting) break;
+        }
+        if (late || !exporting) break;
+    }
+    window.ClearTimeout(timer);
+}
+
+async function exportImage() {
+    if (exporting || !index || !ensureSummary() || !summary.plays) return;
+    exporting = true;
+    window.Repaint();
     try {
+        var work = composeExport();
+        await loadExportCovers(work.wanted, work.covers);
+        if (!exporting) return;   // the panel was closed
+
+        var img = gdi.CreateImage(exportUnits(EXPORT_W), exportUnits(work.height));
+        var gr = img.GetGraphics();
+        try { work.paint(gr); } finally { img.ReleaseGraphics(gr); }
+
+        var path = EXPORT_DIR + work.fileName;
         if (!utils.IsDirectory(EXPORT_DIR)) utils.CreateFolder(EXPORT_DIR);
-        if (img.SaveAs(path, 'image/png') === false) throw new Error('SaveAs failed');
-    } catch (e) {
-        try { console.log('[RVG Rewind] Could not save ' + path + ': ' + (e && e.message ? e.message : e)); } catch (e2) { }
-        return;
+        if (img.SaveAs(path, 'image/png') === false) throw new Error('The file could not be written: ' + path);
+        try { utils.Run('explorer.exe', '/select,"' + path + '"'); } catch (e) { }
+    } catch (e2) {
+        fb.ShowPopupMessage('Could not save the image.\n\n' + (e2 && e2.message ? e2.message : e2),
+            RivageUI.copy.popupTitle('Rewind'));
+    } finally {
+        exporting = false;
+        window.Repaint();
     }
-    try { utils.Run('explorer.exe', '/select,"' + path.replace(/"/g, '') + '"'); } catch (e3) { }
 }
 
 // ---------------------------------------------------------------------------
@@ -1933,7 +2119,7 @@ function on_mouse_rbtn_up(x, y) {
     menu.AppendMenuItem(MF_STRING | (settings.showCovers ? MF_CHECKED : 0), 32, 'Show covers');
     menu.AppendMenuItem(MF_STRING | (settings.foldFeatured ? MF_CHECKED : 0), 30, 'Count featured artists as the main artist');
     menu.AppendMenuItem(MF_SEPARATOR, 0, '');
-    menu.AppendMenuItem(summary && summary.plays ? MF_STRING : MF_GRAYED, 41, 'Save as image\u2026');
+    menu.AppendMenuItem(summary && summary.plays && !exporting ? MF_STRING : MF_GRAYED, 41, 'Save as image\u2026');
     menu.AppendMenuItem(buildState === 'building' ? MF_GRAYED : MF_STRING, 40, 'Refresh');
 
     var id = menu.TrackPopupMenu(x, y);
@@ -2050,6 +2236,7 @@ function on_font_changed() {
 }
 
 function on_script_unload() {
+    exporting = false;
     if (buildJob) { try { buildJob.cancel(); } catch (e) { } }
 }
 

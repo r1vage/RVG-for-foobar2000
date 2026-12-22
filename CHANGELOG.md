@@ -2,6 +2,16 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **MusicBrainz tagger:** new "Use plain punctuation" option. It writes curly quotes and apostrophes as straight ones (I'm), the single "…" character as three periods, and special dashes as an ordinary hyphen. It is off by default.
+
+### Changed
+
+- **Rewind:** "Save as image" now saves one long picture with much more in it: twice as many figures, at least ten entries per list instead of five, top genres, new artists, comebacks, what moved up or down, the days and hours you listen most, plays per month or year, and the heatmap, which was missing before. Save from the Heatmap tab and the heatmap comes first. foobar2000 stays usable while it is being made, and you get a message if the picture cannot be saved.
+
 ## [1.1.0] - 2026-12-22
 
 ### Changed

@@ -185,6 +185,31 @@ test('a release becomes tag values; a vinyl side letter never becomes the track 
     assert.deepStrictEqual(newValuesFor(field('title'), release, null), [], 'no paired track, no per-track value');
 });
 
+test('plain punctuation replaces typographic characters only when it is on', () => {
+    const tidy = (on) => loadFunctions('musicbrainz_tagger.js', ['tidyPunctuation'], 'tidyPunctuation', ['plainPunctuation'], [on]);
+    const text = '\u2018I\u2019m\u2019 \u201cso\u201d 7\u2033 A\u2010B 1990\u20131999\u2026 \u00ab\u041a\u0438\u043d\u043e\u00bb \u00e9';
+    assert.strictEqual(tidy(true)(text), '\'I\'m\' "so" 7" A-B 1990-1999... \u00ab\u041a\u0438\u043d\u043e\u00bb \u00e9');
+    assert.strictEqual(tidy(false)(text), text);
+});
+
+test('the review compares and writes the plain text, so a file that has it is left alone', () => {
+    const run = (stored) => {
+        const field = { id: 'title', tag: 'TITLE', scope: 'track', def: true };
+        return new Function('stored', 'field', `
+            const plainPunctuation = true, FIELD_DEFS = [field], pairs = [{ srcIndex: 0, mb: {} }];
+            const selection = { handles: [{ GetFileInfo: () => null }] };
+            const resolveTagName = () => 'TITLE', currentValues = () => [stored], rawValues = currentValues;
+            const newValuesFor = () => ['I\\u2019m\\u2026'], storedFieldEnabled = () => true;
+            let fields;
+            ` + ['tidyPunctuation', 'sameValues', 'displayValues', 'buildFields']
+            .map((name) => functionSource(read('musicbrainz_tagger.js'), name)).join('\n') +
+            '\nbuildFields({}, true); return fields[0].perTrack[0];')(stored, field);
+    };
+    assert.strictEqual(run("I'm...").willChange, false);
+    assert.strictEqual(run('I\u2019m\u2026').willChange, true);
+    assert.deepStrictEqual(run('x').to, ["I'm..."]);
+});
+
 // ---- Web request ----
 
 // Starts one XmlHttpGet.get against a fake XMLHTTP; returns the handles a test needs to drive it.
@@ -724,6 +749,77 @@ test('the body, middle and bottom splitters load, retry a missing panel and fill
         assert.strictEqual(vm.runInContext('backgroundColour', context), 7);
         vm.runInContext('on_size(); on_colours_changed(); on_script_unload();', context);
     });
+});
+
+// Runs Rewind's "Save as image" on a small made-up history; returns what it did.
+async function saveRewindImage(getArt, saved, view) {
+    const calls = { drawn: [], covers: 0, height: 0, popups: 0, opened: 0 };
+    const graphics = new Proxy({
+        CalcTextWidth: (text) => String(text).length * 10,
+        DrawString: (text) => { calls.drawn.push(text); }, DrawImage: () => { calls.covers++; }
+    }, { get: (target, key) => target[key] || (() => { }) });
+    const image = (w, h) => ({
+        Width: w, Height: h, GetGraphics: () => graphics, ReleaseGraphics() { }, ApplyMask() { },
+        Clone: () => image(w, h), Resize: image, SaveAs() { calls.height = h; return saved; }
+    });
+    const context = vm.createContext({
+        console, plman: anything(), FbMetadbHandleList: function () { },
+        gdi: { Font: (name, size) => ({ Name: name, Size: size }), CreateImage: image },
+        window: {
+            Width: 800, Height: 600, IsVisible: true, DefineScript() { }, Repaint() { }, SetProperty() { }, NotifyOthers() { },
+            GetProperty: (key, fallback) => fallback, GetFontCUI: () => null, GetColourCUI: () => 0,
+            // Only the export's own time limit runs, at once.
+            SetTimeout: (fn, ms) => ms >= 20000 ? setTimeout(fn, 20) : 0, ClearTimeout: clearTimeout
+        },
+        fb: { ProfilePath: '', TitleFormat: anything(), ShowPopupMessage: () => { calls.popups++; } },
+        utils: {
+            CheckFont: () => true, CheckComponent: () => false, FileExists: () => false, IsFile: () => false, IsDirectory: () => true,
+            GetSystemMetrics: () => 0, Run: () => { calls.opened++; }, GetAlbumArtAsyncV2: (id, handle, artId) => getArt(artId, () => image(300, 200))
+        }
+    });
+    const seen = new Set();
+    context.include = (file) => {
+        const name = file.split('\\').slice(2).join('/');
+        if (!seen.has(name)) { seen.add(name); vm.runInContext(read(name), context, { filename: name }); }
+    };
+    vm.runInContext(read('listening_rewind_panel.js'), context);
+    const year = new Date().getFullYear() - 1;
+    const plays = [new Date(year - 3, 1, 1), new Date(year, 1, 1, 9), new Date(year, 5, 1, 21), new Date(year, 5, 2, 21)];
+    context.data = {
+        builtAt: 1, revision: 1, handles: [{}], eventTimes: plays.map(Number), eventTracks: [0, 0, 0, 0],
+        tracks: [{
+            libraryIndex: 0, artist: 'Artist', artistKey: 'artist', album: 'Album', albumKey: 'album', albumArtist: 'Artist',
+            title: 'Song', length: 200, genres: [{ key: 'rock', label: 'Rock' }], plays: 4, first: Number(plays[0])
+        }]
+    };
+    vm.runInContext('index = data; settings.period = "y' + year + '"; settings.view = "' + (view || 'rewind') + '";', context);
+    const before = vm.runInContext('JSON.stringify([layout, uiScale])', context);
+    await vm.runInContext('exportImage()', context);
+    assert.strictEqual(vm.runInContext('exporting', context), false);
+    assert.strictEqual(vm.runInContext('JSON.stringify([layout, uiScale])', context), before, 'the panel itself is left alone');
+    return calls;
+}
+
+test('Rewind saves a long image with every section, whatever the covers do', async () => {
+    const good = await saveRewindImage(async (artId, image) => ({ image: artId === 4 ? null : image() }), true);
+    ['Top artists', 'Top albums', 'Top tracks', 'Top genres', 'Comebacks', 'after 3 years', 'By weekday', 'By hour',
+        'Plays per month', 'Plays per day'].forEach((text) => assert.ok(good.drawn.includes(text), text));
+    assert.ok(!good.drawn.includes('New artists'), 'an empty list is left out');
+    assert.strictEqual(good.covers, 4); // artist (front cover instead), album, track, comeback
+    assert.ok(good.height > 1350);
+    assert.deepStrictEqual([good.opened, good.popups], [1, 0]);
+
+    for (const art of [() => new Promise(() => { }), async () => { throw new Error('broken'); }]) {
+        const bad = await saveRewindImage(art, true);
+        assert.deepStrictEqual([bad.covers, bad.opened, bad.popups, bad.height], [0, 1, 0, good.height]);
+    }
+    const order = (calls) => calls.drawn.indexOf('Plays per day') < calls.drawn.indexOf('Top artists');
+    const heatmap = await saveRewindImage(async () => null, true, 'heatmap');
+    assert.deepStrictEqual([order(good), order(heatmap)], [false, true]);
+    assert.strictEqual(heatmap.height, good.height);
+
+    const unsaved = await saveRewindImage(async () => null, false);
+    assert.deepStrictEqual([unsaved.opened, unsaved.popups], [0, 1]);
 });
 
 // ---- Runner ----
