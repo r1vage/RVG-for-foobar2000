@@ -2,7 +2,7 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-22
 
 ### Added
 
