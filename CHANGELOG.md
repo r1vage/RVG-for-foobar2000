@@ -2,11 +2,22 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-22
 
 ### Changed
 
 - **Track info:** with Ultimate Playcount, the Enhanced section lists every Ultimate Playcount field, including play and skip counts, plays in the last 7, 30 and 365 days, the loved or hated mark, and its Last.fm and ListenBrainz numbers.
+- The heart in the Playlist only loves or unloves a track. If you have no component that can love tracks, clicking it does nothing.
+- With ListenBrainz, artist lookups on MusicBrainz take turns with the Discography panel and the tagger, so they are refused less often. The artist you are playing now goes first.
+
+### Fixed
+
+- **Discography and Live shows** mixed up artists whose names are not in Latin letters (Russian, Japanese, Greek and so on), or could not find them. The place filter in Live shows also works in every alphabet now. Artist IDs you set by hand are kept.
+- Clicking the heart in the Playlist could replace a track's star rating with 5 stars, or remove the rating.
+- The Clear buttons for caches in RVG Settings did nothing.
+- The "Loved tracks" autoplaylist stayed empty. If you already made one, delete it and create it again.
+- With ListenBrainz, an artist's top tracks and albums could stay empty for hours when MusicBrainz was busy. You now see an error, and RVG tries again the next time.
+- Exporting your settings said "Export complete" even when the file could not be saved.
 
 ## [1.0.9] - 2026-12-17
 
