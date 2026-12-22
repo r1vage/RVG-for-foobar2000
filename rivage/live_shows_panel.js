@@ -182,26 +182,6 @@ function scaleUi(value) {
     return Math.max(1, Math.round(Number(value || 0) * uiScale));
 }
 
-function normalizeBasic(value) {
-    let s = String(value || '');
-    try {
-        s = s.normalize('NFKD');
-    } catch (e) {
-        // Older engines can continue without Unicode normalization.
-    }
-    return s
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/&/g, ' and ')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function normalizeArtist(value) {
-    return normalizeBasic(value).replace(/^the\s+/, '');
-}
-
 function isVariousArtistsName(value) {
     const key = normalizeArtist(value);
     return key === 'various artists' || key === 'various artist' || key === 'va';
@@ -534,7 +514,7 @@ function saveCacheFile(force) {
         utils.CreateFolder(CACHE_DIR);
         cache.version = CACHE_VERSION;
         cache.savedAt = Date.now();
-        utils.WriteTextFile(CACHE_FILE, JSON.stringify(cache), false);
+        if (utils.WriteTextFile(CACHE_FILE, JSON.stringify(cache), false) === false) throw new Error('WriteTextFile returned false');
         cacheDirty = false;
         cacheWrittenAt = Date.now();
         refreshCacheDebug('valid', '');

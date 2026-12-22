@@ -5,7 +5,6 @@
 
 //=================================================// General declarations
 SM_CXVSCROLL = 2;
-SM_CYHSCROLL = 3;
 
 DLGC_WANTARROWS = 0x0001; /* Control wants arrow keys         */
 DLGC_WANTTAB = 0x0002; /* Control wants tab keys           */
@@ -66,12 +65,10 @@ var DT_WORDBREAK = 0x00000010;
 var DT_SINGLELINE = 0x00000020;
 var DT_CALCRECT = 0x00000400;
 var DT_NOPREFIX = 0x00000800;
-var DT_EDITCONTROL = 0x00002000;
 var DT_END_ELLIPSIS = 0x00008000;
 // }}
 // Keyboard Flags & Tools
 // {{
-var VK_F1 = 0x70;
 var VK_F2 = 0x71;
 var VK_F3 = 0x72;
 var VK_F4 = 0x73;
@@ -93,9 +90,7 @@ var VK_LEFT = 0x25;
 var VK_UP = 0x26;
 var VK_RIGHT = 0x27;
 var VK_DOWN = 0x28;
-var VK_INSERT = 0x2D;
 var VK_DELETE = 0x2E;
-var VK_SPACEBAR = 0x20;
 var KMask = {
 	none: 0,
 	ctrl: 1,
@@ -185,14 +180,8 @@ StringAlignment = {
 	Far: 2
 };
 var lt_stringformat = StringFormat(StringAlignment.Near, StringAlignment.Near);
-var ct_stringformat = StringFormat(StringAlignment.Centre, StringAlignment.Near);
-var rt_stringformat = StringFormat(StringAlignment.Far, StringAlignment.Near);
 var lc_stringformat = StringFormat(StringAlignment.Near, StringAlignment.Centre);
 var cc_stringformat = StringFormat(StringAlignment.Centre, StringAlignment.Centre);
-var rc_stringformat = StringFormat(StringAlignment.Far, StringAlignment.Centre);
-var lb_stringformat = StringFormat(StringAlignment.Near, StringAlignment.Far);
-var cb_stringformat = StringFormat(StringAlignment.Centre, StringAlignment.Far);
-var rb_stringformat = StringFormat(StringAlignment.Far, StringAlignment.Far);
 //}}
 // {{
 // Used in utils.GetAlbumArt()
@@ -219,9 +208,6 @@ function RGB(r, g, b) {
 };
 function RGBA(r, g, b, a) {
 	return ((a << 24) | (r << 16) | (g << 8) | (b));
-};
-function getAlpha(color) {
-	return ((color >> 24) & 0xff);
 };
 
 function getRed(color) {
@@ -281,23 +267,6 @@ function draw_glass_reflect(w, h) {
 	return glass_img;
 };
 
-function drawBlurbox(w, h, bgcolor, boxcolor, radius, iteration) {
-	// Create a image which background is true transparent
-	var g_blurbox = gdi.CreateImage(w + 40, h + 40);
-	// Get graphics interface like "gr" in on_paint
-	var gb = g_blurbox.GetGraphics();
-	gb.FillSolidRect(20, 20, w, h, boxcolor);
-	g_blurbox.ReleaseGraphics(gb);
-	// Make box blur, radius = 2, iteration = 2
-	g_blurbox.BoxBlur(radius, iteration);
-	var g_blurbox_main = gdi.CreateImage(w + 40, h + 40);
-	gb = g_blurbox_main.GetGraphics();
-	gb.FillSolidRect(0, 0, w + 40, h + 40, bgcolor);
-	gb.DrawImage(g_blurbox, 0, -10, w + 40, h + 40, 0, 0, w + 40, h + 40, 0, 255);
-	g_blurbox_main.ReleaseGraphics(gb);
-	return g_blurbox_main;
-};
-
 function num(strg, nb) {
 	var i;
 	var str = strg.toString();
@@ -308,21 +277,6 @@ function num(strg, nb) {
 		};
 	};
 	return str.toString();
-};
-//Time formatting secondes -> 0:00
-function TimeFromSeconds(t) {
-	var zpad = function (n) {
-		var str = n.toString();
-		return (str.length < 2) ? "0" + str : str;
-	};
-	var h = Math.floor(t / 3600);
-	t -= h * 3600;
-	var m = Math.floor(t / 60);
-	t -= m * 60;
-	var s = Math.floor(t);
-	if (h > 0)
-		return h.toString() + ":" + zpad(m) + ":" + zpad(s);
-	return m.toString() + ":" + zpad(s);
 };
 function TrackType(trkpath) {
 	var taggable;
@@ -357,26 +311,6 @@ function TrackType(trkpath) {
 		type = 5;
 	};
 	return type;
-};
-function replaceAll(str, search, repl) {
-	while (str.indexOf(search) != -1) {
-		str = str.replace(search, repl);
-	};
-	return str;
-};
-function removeAccents(str) {
-	/*
-	var norm = new Array('\u00C0','\u00C1','\u00C2','\u00C3','\u00C4','\u00C5','\u00C6','\u00C7','\u00C8','\u00C9','\u00CA','\u00CB',
-	'\u00CC','\u00CD','\u00CE','\u00CF', '\u00D0','\u00D1','\u00D2','\u00D3','\u00D4','\u00D5','\u00D6','\u00D8','\u00D9','\u00DA','\u00DB','\u00DC','\u00DD',
-	'\u00DE','\u00DF');
-	var spec = new Array('A','A','A','A','A','A','AE','C','E','E','E','E',
-	'I','I','I','I', 'D','N','O','O','O','O','O','O','U','U','U','U','Y',
-	'b','SS');
-	for (var i = 0; i < spec.length; i++) {
-	str = replaceAll(str, norm[i], spec[i]);
-	};
-	*/
-	return str;
 };
 //}}
 
@@ -443,151 +377,6 @@ button = function (normal, hover, down) {
 };
 
 //=================================================// Tools (general)
-function decode_colour(opt_colour, resultype) {
-	var XYZ_colour = {
-		RGBcolour: 0,
-		H: 0,
-		S: 0,
-		L: 0
-	};
-	var R_read,
-	G_read,
-	B_read;
-	switch (resultype) {
-	case 1:
-		switch (opt_colour.length) {
-		case 23:
-			XYZ_colour.H = Math.round(opt_colour.substring(0, 3));
-			XYZ_colour.S = Math.round(opt_colour.substring(4, 7));
-			XYZ_colour.L = Math.round(opt_colour.substring(8, 11));
-			XYZ_colour.RGBcolour = HSL2RGB(XYZ_colour.H, XYZ_colour.S, XYZ_colour.L, "RGB");
-			break;
-		default:
-			XYZ_colour.H = 0;
-			XYZ_colour.S = 0;
-			XYZ_colour.L = 0;
-			XYZ_colour.RGBcolour = RGB(0, 0, 0)
-		};
-		return XYZ_colour;
-		break;
-	default:
-		switch (opt_colour.length) {
-		case 23:
-			R_read = Math.round(opt_colour.substring(12, 15));
-			G_read = Math.round(opt_colour.substring(16, 19));
-			B_read = Math.round(opt_colour.substring(20, 23));
-			break;
-		default:
-			R_read = 0;
-			G_read = 0;
-			B_read = 0
-		};
-		return RGB(R_read, G_read, B_read);
-	};
-};
-
-function HSL2RGB(zH, zS, zL, result) {
-	var L = zL / 100;
-	var S = zS / 100;
-	var H = zH / 100;
-	var R,
-	G,
-	B,
-	var_1,
-	var_2;
-	if (S == 0) { //HSL from 0 to 1
-		R = L * 255; //RGB results from 0 to 255
-		G = L * 255;
-		B = L * 255;
-	} else {
-		if (L < 0.5)
-			var_2 = L * (1 + S);
-		else
-			var_2 = (L + S) - (S * L);
-
-		var_1 = 2 * L - var_2;
-
-		R = 255 * Hue2RGB(var_1, var_2, H + (1 / 3));
-		G = 255 * Hue2RGB(var_1, var_2, H);
-		B = 255 * Hue2RGB(var_1, var_2, H - (1 / 3));
-	};
-	switch (result) {
-	case "R":
-		return Math.round(R);
-		break;
-	case "G":
-		return Math.round(G);
-		break;
-	case "B":
-		return Math.round(B);
-		break;
-	default:
-		return RGB(Math.round(R), Math.round(G), Math.round(B));
-	};
-};
-
-function Hue2RGB(v1, v2, vH) {
-	if (vH < 0)
-		vH += 1;
-	if (vH > 1)
-		vH -= 1;
-	if ((6 * vH) < 1)
-		return (v1 + (v2 - v1) * 6 * vH);
-	if ((2 * vH) < 1)
-		return (v2);
-	if ((3 * vH) < 2)
-		return (v1 + (v2 - v1) * ((2 / 3) - vH) * 6);
-	return (v1);
-};
-
-function RGB2HSL(RGB_colour) {
-	var R = (getRed(RGB_colour) / 255);
-	var G = (getGreen(RGB_colour) / 255);
-	var B = (getBlue(RGB_colour) / 255);
-	var HSL_colour = {
-		RGB: 0,
-		H: 0,
-		S: 0,
-		L: 0
-	};
-
-	var_Min = Math.min(R, G, B); //Min. value of RGB
-	var_Max = Math.max(R, G, B); //Max. value of RGB
-	del_Max = var_Max - var_Min; //Delta RGB value
-
-	L = (var_Max + var_Min) / 2;
-
-	if (del_Max == 0) { //This is a gray, no chroma...
-		H = 0; //HSL results from 0 to 1
-		S = 0;
-	} else { //Chromatic data...
-		if (L < 0.5)
-			S = del_Max / (var_Max + var_Min);
-		else
-			S = del_Max / (2 - var_Max - var_Min);
-
-		del_R = (((var_Max - R) / 6) + (del_Max / 2)) / del_Max;
-		del_G = (((var_Max - G) / 6) + (del_Max / 2)) / del_Max;
-		del_B = (((var_Max - B) / 6) + (del_Max / 2)) / del_Max;
-
-		if (R == var_Max)
-			H = del_B - del_G;
-		else if (G == var_Max)
-			H = (1 / 3) + del_R - del_B;
-		else if (B == var_Max)
-			H = (2 / 3) + del_G - del_R;
-
-		if (H < 0)
-			H += 1;
-		if (H > 1)
-			H -= 1;
-	};
-	HSL_colour.RGB = RGB_colour;
-	HSL_colour.H = Math.round(H * 100);
-	HSL_colour.S = Math.round(S * 100);
-	HSL_colour.L = Math.round(L * 100);
-	return HSL_colour;
-};
 
 function DrawColoredText(gr, text, font, default_color, x, y, w, h, alignment, force_default_color) {
 	var txt = "",
@@ -650,48 +439,12 @@ function DrawColoredText(gr, text, font, default_color, x, y, w, h, alignment, f
 	};
 };
 
-function DrawPolyStar(gr, x, y, out_radius, in_radius, points, line_thickness, line_color, fill_color, angle, opacity) {
-	// ---------------------
-	// code by ExtremeHunter
-	// ---------------------
-
-	if (!opacity && opacity != 0)
-		opacity = 255;
-
-	//---> Create points
-	var point_arr = [];
-	for (var i = 0; i != points; i++) {
-		i % 2 ? r = Math.round((out_radius - line_thickness * 4) / 2) / in_radius : r = Math.round((out_radius - line_thickness * 4) / 2);
-		var x_point = Math.floor(r * Math.cos(Math.PI * i / points * 2 - Math.PI / 2));
-		var y_point = Math.ceil(r * Math.sin(Math.PI * i / points * 2 - Math.PI / 2));
-		point_arr.push(x_point + out_radius / 2);
-		point_arr.push(y_point + out_radius / 2);
-	};
-
-	//---> Crate poligon image
-	var img = gdi.CreateImage(out_radius, out_radius);
-	var _gr = img.GetGraphics();
-	_gr.SetSmoothingMode(2);
-	_gr.FillPolygon(fill_color, 1, point_arr);
-	if (line_thickness > 0)
-		_gr.DrawPolygon(line_color, line_thickness, point_arr);
-	img.ReleaseGraphics(_gr);
-
-	//---> Draw image
-	gr.DrawImage(img, x, y, out_radius, out_radius, 0, 0, out_radius, out_radius, angle, opacity);
-};
-
 function zoom(value, factor) {
 	return Math.ceil(value * factor / 100);
 };
 
 function get_system_scrollbar_width() {
 	var tmp = utils.GetSystemMetrics(SM_CXVSCROLL);
-	return tmp;
-};
-
-function get_system_scrollbar_height() {
-	var tmp = utils.GetSystemMetrics(SM_CYHSCROLL);
 	return tmp;
 };
 
@@ -713,42 +466,6 @@ function cloneObject(obj) {
 			clone[i] = obj[i];
 	};
 	return clone;
-};
-
-function compareObject(o1, o2) {
-	for (var p in o1) {
-		if (o1[p] != o2[p]) {
-			return false;
-		};
-	};
-	for (var p in o2) {
-		if (o1[p] != o2[p]) {
-			return false;
-		};
-	};
-	return true;
-};
-
-function getTimestamp() {
-	var d,
-	s1,
-	s2,
-	s3,
-	hh,
-	min,
-	sec,
-	timestamp;
-	d = new Date();
-	s1 = d.getFullYear();
-	s2 = (d.getMonth() + 1);
-	s3 = d.getDate();
-	hh = d.getHours();
-	min = d.getMinutes();
-	sec = d.getSeconds();
-	if (s3.length == 1)
-		s3 = "0" + s3;
-	timestamp = s1 + ((s2 < 10) ? "-0" : "-") + s2 + ((s3 < 10) ? "-0" : "-") + s3 + ((hh < 10) ? " 0" : " ") + hh + ((min < 10) ? ":0" : ":") + min + ((sec < 10) ? ":0" : ":") + sec;
-	return timestamp;
 };
 
 // --- UIHacks

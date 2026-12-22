@@ -179,7 +179,7 @@ for (let i = 0; i < SEARCH_LINK_COUNT; i++) {
 let sharedAlbumAccent = DEFAULT_UWP_ACCENT;
 let hostAccent = DEFAULT_UWP_ACCENT;
 
-let artistOverrides = parseObjectProperty(PROP + 'Artist MBID overrides');
+let artistOverrides = rekeyOverrides(parseObjectProperty(PROP + 'Artist MBID overrides'));
 let artistResolutions = parseObjectProperty(PROP + 'Artist MBID resolutions');
 
 const tfArtist = fb.TitleFormat('$if3(%album artist%,%artist%,)');
@@ -324,6 +324,16 @@ function parseObjectProperty(name) {
     }
 }
 
+// Overrides saved before keys kept non-Latin letters: the stored name gives today's key.
+function rekeyOverrides(saved) {
+    const next = {};
+    Object.keys(saved).forEach(function (key) {
+        const name = saved[key] && saved[key].name;
+        next[name ? normalizeArtist(name) : key] = saved[key];
+    });
+    return next;
+}
+
 function saveObjectProperty(name, value) {
     window.SetProperty(name, JSON.stringify(value));
 }
@@ -465,26 +475,6 @@ function extractUuids(value) {
         }
     }
     return result;
-}
-
-function normalizeBasic(value) {
-    let s = String(value || '');
-    try {
-        s = s.normalize('NFKD');
-    } catch (e) {
-        // Older engines can continue without Unicode normalization.
-    }
-    return s
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/&/g, ' and ')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function normalizeArtist(value) {
-    return normalizeBasic(value).replace(/^the\s+/, '');
 }
 
 function normalizeAlbum(value) {
@@ -1575,7 +1565,7 @@ function writeCache(mbid, releaseGroups, artistName, artistComment) {
             artistComment: artistComment || resolvedArtistComment,
             releaseGroups: releaseGroups
         };
-        utils.WriteTextFile(cachePath(mbid), JSON.stringify(data), false);
+        if (utils.WriteTextFile(cachePath(mbid), JSON.stringify(data), false) === false) throw new Error('WriteTextFile returned false');
         artistCacheDebug = {
             state: 'valid', path: cachePath(mbid), checkedAt: Date.now(),
             savedAt: data.savedAt, releaseGroups: releaseGroups.length, error: ''
@@ -1803,7 +1793,7 @@ function saveCalendarCacheFile(force) {
         }
         calendarCache.version = CALENDAR_CACHE_VERSION;
         calendarCache.savedAt = Date.now();
-        utils.WriteTextFile(CALENDAR_CACHE_FILE, JSON.stringify(calendarCache), false);
+        if (utils.WriteTextFile(CALENDAR_CACHE_FILE, JSON.stringify(calendarCache), false) === false) throw new Error('WriteTextFile returned false');
         calendarCacheDirty = false;
         calendarCacheWrittenAt = Date.now();
         refreshCalendarCacheDebug('valid', '');

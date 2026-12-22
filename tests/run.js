@@ -4,6 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..', 'rivage') + path.sep;
@@ -524,6 +525,205 @@ test('a host that throws reports a failure later, not on the same stack', () => 
     assert.deepStrictEqual(failures, []);
     advance(0);
     assert.deepStrictEqual(failures, ['throw:0:Error: bad']);
+});
+
+// ---- Artist names ----
+
+const NAME_HELPERS = new Function('window', read('shared/panel_helpers.js') +
+    '\nreturn { normalizeBasic, normalizeArtist };')({});
+
+test('artist keys keep every alphabet apart and still fold case, accents and "The"', () => {
+    const key = NAME_HELPERS.normalizeArtist;
+    assert.deepStrictEqual(['Björk', 'The Beatles', 'Simon & Garfunkel', 'AC/DC', 'Röyksopp', 'Røyksopp'].map(key),
+        ['bjork', 'beatles', 'simon and garfunkel', 'ac dc', 'royksopp', 'røyksopp']);
+    const different = ['Кино', 'Аквариум', 'Группа A', 'A', '宇多田ヒカル', 'ハハ', 'パパ', 'Μέλισσες', '!!!', '†††'].map(key);
+    assert.strictEqual(new Set(different).size, different.length);
+    assert(different.every(Boolean));
+    assert.strictEqual(key(''), '');
+    assert.strictEqual(key('КИНО'), key('Кино'));
+});
+
+test('Discography picks the artist whose name matches, in any alphabet', () => {
+    const choose = loadFunctions('discography_and_calendar.js', ['chooseArtistCandidate'], 'chooseArtistCandidate',
+        ['normalizeArtist'], [NAME_HELPERS.normalizeArtist]);
+    const other = { name: 'Другая', score: 20 };
+    const kino = { name: 'Kino', score: 100, aliases: [{ name: 'Кино' }] };
+    assert.strictEqual(choose('Кино', [other, kino]), kino);
+    assert.strictEqual(choose('Кино', [other]), null);
+});
+
+test('artist IDs set by hand move to the new key and keep their artist', () => {
+    const rekey = loadFunctions('discography_and_calendar.js', ['rekeyOverrides'], 'rekeyOverrides',
+        ['normalizeArtist'], [NAME_HELPERS.normalizeArtist]);
+    const saved = { 'r yksopp': { mbid: '1', name: 'Røyksopp' }, bjork: { mbid: '2', name: 'Björk' }, old: '3' };
+    const next = rekey(saved);
+    assert.deepStrictEqual(next, { 'røyksopp': saved['r yksopp'], bjork: saved.bjork, old: '3' });
+    assert.deepStrictEqual(rekey(next), next);
+});
+
+test('the Live shows place filter works in any alphabet', () => {
+    const matches = loadFunctions('live_shows_panel.js', ['rebuildLocationTokens', 'showMatchesLocation'],
+        '(rebuildLocationTokens(), showMatchesLocation)', ['normalizeBasic', 'locationFilter', 'locationPlaces'],
+        [NAME_HELPERS.normalizeBasic, 'Москва']);
+    assert.strictEqual(matches({ city: 'Москва' }), true);
+    assert.strictEqual(matches({ city: 'Berlin' }), false);
+});
+
+// ---- Playlist heart ----
+
+test('the heart runs love commands only, and says when none ran', () => {
+    const run = (available, ultimate) => {
+        const ran = [];
+        const toggle = loadFunctions('vendor/jsplaylist-mod/js/main.js', ['toggle_loved'], 'toggle_loved',
+            ['properties', 'RivageCommands', 'PlaybackStatsSource', 'foo_playcount', 'fb'],
+            [{ lovedSyncLastfm: true }, {
+                COMMANDS: { lastfmLove: 'lfm love', lastfmUnlove: 'lfm unlove' },
+                ultimateLoveCommands: (love) => love ? 'upc love' : 'upc unlove',
+                tryContextCommands: (c) => available.includes(c) && !!ran.push(c)
+            }, { isUltimate: () => ultimate, isListenBrainz: () => false }, true,
+            { RunContextCommandWithMetadb: (c) => ran.push(c) }]);
+        return [toggle({}, false), ran];
+    };
+    assert.deepStrictEqual(run([], false), [false, []]);
+    assert.deepStrictEqual(run(['lfm love'], false), [true, ['lfm love']]);
+    assert.deepStrictEqual(run(['lfm love'], true), [true, ['lfm love']]);
+    assert.deepStrictEqual(run(['upc love'], true), [true, ['upc love']]);
+});
+
+// ---- ListenBrainz ----
+
+// The real ListenBrainz file and MusicBrainz gate with a clock that only moves when told to.
+function listenBrainz(status, body) {
+    let now = 100000, timers = [];
+    const sent = [], results = [];
+    const window = {
+        NotifyOthers: () => { },
+        SetTimeout: (fn, ms) => timers.push({ fn, at: now + ms })
+    };
+    const DateFake = function () { return { getTime: () => now }; };
+    DateFake.now = () => now;
+    const { api, gate } = new Function('fb', 'window', 'include', 'Date', 'XmlHttpGet', 'RivageFailure', 'PlaybackStatsSource',
+        read('shared/musicbrainz_gate.js') + read('shared/listenbrainz_api.js') +
+        '\nreturn { api: ListenBrainzApi, gate: MusicBrainzGate };')(
+        { ProfilePath: '' }, window, () => { }, DateFake,
+        { request: (verb, url, headers, data, timeout, cb) => sent.push({ url, answer: () => cb(status, body) }) },
+        { reporter: () => () => { } },
+        { listenbrainzUser: () => 'u', listenbrainzToken: () => 't', upcPrefix: () => 'upc_' });
+    return {
+        gate, results,
+        ask: (method, artist) => api.request(method, { artist }, null, (json) => results.push(json)),
+        artists: () => sent.map((r) => decodeURIComponent(r.url).match(/artist:"(.*)"/)[1]),
+        answer: () => sent.splice(0).forEach((r) => r.answer()),
+        advance: (ms) => {
+            now += ms;
+            const due = timers.filter((t) => t.at <= now);
+            timers = timers.filter((t) => t.at > now);
+            due.forEach((t) => t.fn());
+        },
+        now: () => now
+    };
+}
+
+test('a failed MusicBrainz lookup is an error; an unknown artist is an empty list', () => {
+    const ask = (status, body) => {
+        const lb = listenBrainz(status, body);
+        lb.ask('artist.gettoptracks', 'X');
+        lb.answer();
+        return lb.results[0];
+    };
+    assert.deepStrictEqual(ask(503, '{"error":"busy"}'), { error: 1, message: 'ListenBrainz: HTTP 503 - busy' });
+    assert.deepStrictEqual(ask(200, '{"artists":[]}'), { toptracks: { track: [] } });
+});
+
+test('requests about one artist share a lookup, and every one of them is answered', () => {
+    const lb = listenBrainz(200, '{"artists":[]}');
+    ['artist.getinfo', 'album.getinfo', 'track.getinfo', 'artist.gettoptracks', 'artist.gettopalbums']
+        .forEach((method) => lb.ask(method, 'X'));
+    assert.deepStrictEqual(lb.artists(), ['X']);
+    lb.answer();
+    assert.strictEqual(lb.results.length, 5);
+});
+
+test('lookups keep a second apart across panels, newest artist first', () => {
+    const lb = listenBrainz(200, '{"artists":[]}');
+    ['A', 'B', 'C'].forEach((artist) => lb.ask('artist.gettoptracks', artist));
+    assert.deepStrictEqual(lb.artists(), ['A']);
+    lb.advance(1100);
+    assert.deepStrictEqual(lb.artists(), ['A', 'C']);
+    lb.advance(1000);
+    lb.gate.consume('RIVAGE.MUSICBRAINZ.V1.REQUEST', { at: lb.now(), blockedUntil: 0 });
+    lb.advance(100);
+    assert.deepStrictEqual(lb.artists(), ['A', 'C']);
+    lb.advance(1000);
+    assert.deepStrictEqual(lb.artists(), ['A', 'C', 'B']);
+});
+
+test('a long MusicBrainz back-off in another panel is reported instead of loading on', () => {
+    const lb = listenBrainz(200, '{"artists":[]}');
+    lb.gate.consume('RIVAGE.MUSICBRAINZ.V1.REQUEST', { at: 0, blockedUntil: lb.now() + 30000 });
+    lb.ask('artist.gettoptracks', 'X');
+    assert.deepStrictEqual(lb.artists(), []);
+    assert.match(lb.results[0].message, /busy/);
+});
+
+// ---- File saves ----
+
+test('a settings export that could not be written never says it is complete', () => {
+    const run = (written) => {
+        const titles = [];
+        loadFunctions('settings_panel.js', ['doExportSettings'], 'doExportSettings',
+            ['collectLiveSettingsPanels', 'buildExportPayload', 'timestampForFilename', 'countExportedSettings', 'showInfoDialog', 'fb', 'utils'],
+            [(cb) => cb([]), () => ({ panels: [{}] }), () => '', () => 1, (text, title) => titles.push(title), { ProfilePath: '' },
+                { FilePicker: () => 'x.json', WriteTextFile: () => written }])();
+        return titles;
+    };
+    assert.deepStrictEqual(run(false), ['RVG Settings \u2014 Export']);
+    assert.deepStrictEqual(run(true), ['RVG Settings \u2014 Export complete']);
+});
+
+// ---- Splitters ----
+
+// Accepts any call or property, for the parts of a panel a test does not look at.
+const anything = () => new Proxy(function () { }, {
+    get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()
+});
+
+test('the body, middle and bottom splitters load, retry a missing panel and fill their area', () => {
+    ['body_splitter', 'middle_splitter', 'bottom_horizontal_splitter'].forEach((name) => {
+        let timers = [], ready = false;
+        const panels = {};
+        const context = vm.createContext({
+            console, fb: { ProfilePath: '' },
+            window: {
+                Width: 1000, Height: 800, IsVisible: true, DefineScript() { }, RepaintRect() { }, SetProperty() { },
+                GetProperty: (key, fallback) => fallback,
+                SetTimeout: (fn) => timers.push(fn), ClearTimeout() { },
+                GetPanel: (caption) => !ready ? null : panels[caption] || (panels[caption] = {
+                    Move(x, y, w, h) { Object.assign(this, { X: x, Y: y, Width: w, Height: h }); }
+                })
+            },
+            RivageUI: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), createTheme: () => ({ background: 7 }) },
+            RivageBackdrop: anything(), SharedThemeProtocol: anything(), ResizingModeProtocol: anything(),
+            PresetsSideProtocol: { Side: { Left: 'left' }, normalise: (v) => v, requestUntilAnswered() { } },
+            DividerHighlight: anything()
+        });
+        context.include = (file) => {
+            if (/splitter_/.test(file)) vm.runInContext(fs.readFileSync(ROOT + 'shared/' + file.split('\\').pop(), 'utf8'), context);
+        };
+        vm.runInContext(read('splitters/' + name + '.js'), context);
+        const tick = () => { const due = timers; timers = []; due.forEach((fn) => fn()); };
+        tick(); // lays out, finds no panels, schedules a retry
+        assert.strictEqual(timers.length, 1, name + ' retries');
+        ready = true;
+        tick();
+        tick();
+        const area = Object.values(panels).reduce((sum, p) => sum + p.Width * p.Height, 0);
+        assert.strictEqual(Object.keys(panels).length, 2, name);
+        assert.strictEqual(area, name === 'body_splitter' ? 1000 * 794 : 994 * 800, name);
+        assert.strictEqual(timers.length, 0, name + ' stops when done');
+        assert.strictEqual(vm.runInContext('backgroundColour', context), 7);
+        vm.runInContext('on_size(); on_colours_changed(); on_script_unload();', context);
+    });
 });
 
 // ---- Runner ----

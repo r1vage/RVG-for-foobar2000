@@ -1008,7 +1008,7 @@ oPlaylistManager = function (obj_name) {
 		case (idx == 214):
 			var total = plman.PlaylistCount;
 			p.playlistManager.inputboxID = -1;
-			plman.CreateAutoPlaylist(total, "Loved Tracks", "%mood% GREATER 0", "%album artist% | $if(%album%,%date%,'9999') | %album% | %discnumber% | %tracknumber% | %title%", 0);
+			plman.CreateAutoPlaylist(total, "Loved Tracks", RivageCommands.lovedTracksQuery(), "%album artist% | $if(%album%,%date%,'9999') | %album% | %discnumber% | %tracknumber% | %title%", 0);
 			if (id == 0 && cPlaylistManager.mediaLibraryPlaylist) {
 				plman.MovePlaylist(total, id + 1);
 				plman.ActivePlaylist = id + 1;

@@ -16,6 +16,7 @@ include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\visible_paint_work.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\mica_backdrop.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\resizing_mode_protocol.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\divider_highlight.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\splitter_panels.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\miniplayer_protocol.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\quick_switcher_protocol.js');
 
@@ -90,7 +91,6 @@ let preferredTopBarHeight = readSavedTopBarHeight();
 let lastSavedTopBarHeight = preferredTopBarHeight;
 let resizingModeEnabled = true;
 let draggingDivider = false;
-let backgroundColour = getBackgroundColour();
 let scriptActive = true;
 let miniModeActive = false;
 // A Mini Player transition changes the outer rectangle and which child owns the root
@@ -169,36 +169,6 @@ function acquirePanel(caption) {
     }
 }
 
-function preparePanel(panel) {
-    if (!panel) return false;
-
-    try {
-        if (panel.ShowCaption !== false) panel.ShowCaption = false;
-        if (panel.Locked !== true) panel.Locked = true;
-        RivageBackdrop.configureChildPanel(panel);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-function movePanel(panel, x, y, width, height) {
-    if (!panel) return false;
-
-    try {
-        if (
-            Number(panel.X) !== x || Number(panel.Y) !== y ||
-            Number(panel.Width) !== width || Number(panel.Height) !== height
-        ) {
-            panel.Move(x, y, width, height);
-        }
-        RivageBackdrop.noteChildPanel(panel);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
 function showPanel(panel, visible) {
     if (!panel) return false;
 
@@ -220,24 +190,6 @@ function hostIsVisible() {
     } catch (e) {
         return true;
     }
-}
-
-function getBackgroundColour() {
-    try {
-        return RivageUI.createTheme({ mode: 'host' }).background;
-    } catch (e) { }
-
-    try {
-        return window.GetColourCUI(3);
-    } catch (e2) { }
-
-    try {
-        return window.GetColourDUI(1);
-    } catch (e) { }
-
-    logDiagnostic('neither GetColourCUI nor GetColourDUI is available; ' +
-        'the divider is using a hardcoded fallback colour.', true);
-    return 0xff202124;
 }
 
 // Mini Player - window geometry + mode switching
@@ -1157,12 +1109,6 @@ function on_paint(gr) {
         Math.max(0, window.Width),
         dividerHeight
     );
-}
-
-function on_colours_changed() {
-    backgroundColour = getBackgroundColour();
-    if (RivageBackdrop.isSharedArtworkSurfaceMode()) SharedThemeProtocol.requestRepaint();
-    else repaintDivider();
 }
 
 function on_notify_data(name, info) {

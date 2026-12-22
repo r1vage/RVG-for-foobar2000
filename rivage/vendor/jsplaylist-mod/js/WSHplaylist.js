@@ -1167,9 +1167,8 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					} else if (this.mood_hover) {
 						// (2.10) Loved toggle. Loves/unloves locally AND on Last.fm via the
 						// components' own context commands. No tag writing, ever.
-						if (this.tracktype < 2 && loved_can_write()) {
-							var was_loved = (this.mood > 0);
-							toggle_loved(this.metadb, was_loved);
+						var was_loved = (this.mood > 0);
+						if (this.tracktype < 2 && toggle_loved(this.metadb, was_loved)) {
 							// optimistic repaint; the real value is re-read on the next metadb change
 							this.mood = was_loved ? 0 : 1;
 							full_repaint();

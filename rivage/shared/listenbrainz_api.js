@@ -2,7 +2,8 @@
 
 // ListenBrainz for the Last.fm panels: request(method, params, handle, done) takes a
 // Last.fm method name and answers in the shape Last.fm would, so the panels keep one
-// set of parsers. Needs PlaybackStatsSource (user name, field prefix) in the panel.
+// set of parsers. Needs PlaybackStatsSource (user name, field prefix) in the panel,
+// whose on_notify_data must pass messages to MusicBrainzGate.consume().
 // Your own counts for the current artist / album / track come from Ultimate
 // Playcount's synced listens (handle); top lists come from ListenBrainz's statistics,
 // which cover calendar periods and are recalculated about once a day.
@@ -10,6 +11,7 @@ if (typeof ListenBrainzApi === 'undefined') {
     var ListenBrainzApi = (function () {
         include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\xmlhttp_get.js');
         include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\report_failure.js');
+        include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\musicbrainz_gate.js');
         var reportFailure = RivageFailure.reporter('[ListenBrainz] ');
 
         var API = 'https://api.listenbrainz.org/1/';
@@ -26,6 +28,12 @@ if (typeof ListenBrainzApi === 'undefined') {
         var cache = {};
         var cacheSize = 0;
         var artistIds = {}; // lower-case name -> MBID
+        var MB_INTERVAL_MS = 1100;
+        var MB_MAX_WAIT_MS = 10000;
+        var lookups = []; // artist lookups waiting for their turn: { key, url }
+        var lookupCallbacks = {}; // lower-case name -> everyone waiting for that artist
+        var lookupTimer = null;
+        var lastLookupAt = 0;
 
         function enc(v) { return encodeURIComponent(v); }
         function same(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
@@ -90,18 +98,52 @@ if (typeof ListenBrainzApi === 'undefined') {
             return field(handle, '[%' + PlaybackStatsSource.upcPrefix() + name + '%]');
         }
 
+        function finishLookup(key, why) {
+            var waiting = lookupCallbacks[key], i;
+            delete lookupCallbacks[key];
+            for (i = 0; i < waiting.length; i++) {
+                try { waiting[i](artistIds[key] || '', why); } catch (e) { reportFailure('an artist lookup callback threw', e); }
+            }
+        }
+
+        // MusicBrainz allows one request a second for all panels together. The newest lookup
+        // goes first, so skipping through tracks does not hold up the one now playing.
+        function pumpLookups() {
+            if (lookupTimer !== null || !lookups.length) return;
+            var now = Date.now();
+            var wait = Math.max(MB_INTERVAL_MS - (now - lastLookupAt), MusicBrainzGate.wait(MB_INTERVAL_MS, now));
+            if (wait > MB_MAX_WAIT_MS) {
+                // Another panel was told to back off. Say so now instead of loading for a minute.
+                lookups.splice(0).forEach(function (lookup) { finishLookup(lookup.key, 'MusicBrainz is busy, try again later'); });
+                return;
+            }
+            if (wait > 0) {
+                lookupTimer = window.SetTimeout(function () { lookupTimer = null; pumpLookups(); }, wait);
+                return;
+            }
+            var next = lookups.pop();
+            lastLookupAt = now;
+            MusicBrainzGate.announce(0);
+            getJson(next.url, null, function (json, why) {
+                var best = json && json.artists && json.artists[0];
+                if (json) artistIds[next.key] = best && best.score >= 90 ? best.id : '';
+                finishLookup(next.key, why);
+            });
+            pumpLookups();
+        }
+
         // The artist's MBID: from the track's tags, else MusicBrainz's best match for the name.
+        // done(mbid), done('') for no match, or done('', why) when the lookup failed.
         function artistMbid(name, handle, done) {
             var key = String(name).toLowerCase();
             var tagged = same(field(handle, '$meta(artist,0)'), name) ? field(handle, '$meta(musicbrainz_artistid,0)') : '';
             if (isMbid(tagged)) artistIds[key] = tagged;
             if (artistIds.hasOwnProperty(key)) return done(artistIds[key]);
+            if (lookupCallbacks.hasOwnProperty(key)) { lookupCallbacks[key].push(done); return; }
+            lookupCallbacks[key] = [done];
             var query = 'artist:"' + String(name).replace(/["\\]/g, '\\$&') + '"';
-            getJson('https://musicbrainz.org/ws/2/artist/?fmt=json&limit=1&query=' + enc(query), null, function (json) {
-                var best = json && json.artists && json.artists[0];
-                if (json) artistIds[key] = best && best.score >= 90 ? best.id : '';
-                done(artistIds[key] || '');
-            });
+            lookups.push({ key: key, url: 'https://musicbrainz.org/ws/2/artist/?fmt=json&limit=1&query=' + enc(query) });
+            pumpLookups();
         }
 
         // Runs each job(next) and calls done once all have answered.
@@ -112,8 +154,8 @@ if (typeof ListenBrainzApi === 'undefined') {
         }
 
         function popularList(kind, artist, handle, done) {
-            artistMbid(artist, handle, function (mbid) {
-                if (!mbid) return done([], mbid);
+            artistMbid(artist, handle, function (mbid, why) {
+                if (!mbid) return done(why ? null : [], mbid, why);
                 if (!PlaybackStatsSource.listenbrainzToken()) {
                     return done(null, mbid, 'add your user token in Global settings to see this');
                 }

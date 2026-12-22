@@ -533,7 +533,7 @@ function write_file_lyrics(handle, data) {
 	if (!path) return false;
 	try {
 		var content = data.synced ? generate_lrc(data.lines, data.meta) : (data.plain || '');
-		utils.WriteTextFile(path, content);
+		if (utils.WriteTextFile(path, content) === false) throw new Error('WriteTextFile returned false');
 		return true;
 	} catch (e) { report_failure('.lrc file write failed', e); return false; }
 }

@@ -1577,6 +1577,7 @@ function apply_lastfm_credentials(creds) {
 function on_notify_data(name, info) {
     if (CacheProtocol.consumeClear(name, info, 'lastfmCharts', clearApiCache)) return;
     if (SharedThemeProtocol.consume(name, info)) return;
+    if (MusicBrainzGate.consume(name, info)) return;
     if (LastfmCredentialsProtocol.consume(name, info, apply_lastfm_credentials)) return;
     if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, PlaybackStatsSource.onlineName() + ' charts', getMySettings)) return;
     if (SettingsRegistry.consume(name, info, SETTINGS_PANEL_ID, applyMySetting)) return;

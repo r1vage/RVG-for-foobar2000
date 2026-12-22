@@ -700,7 +700,7 @@ function saveCacheFile() {
     if (!cache || !cacheDirty) return;
     try {
         utils.CreateFolder(CACHE_DIR);
-        utils.WriteTextFile(CACHE_FILE, JSON.stringify(cache), false);
+        if (utils.WriteTextFile(CACHE_FILE, JSON.stringify(cache), false) === false) throw new Error('WriteTextFile returned false');
         cacheDirty = false;
     } catch (e) {
         reportFailure('the release cache could not be written', e);

@@ -12,7 +12,6 @@ var g_init_on_size = false;
 var g_left_click_hold = false;
 var g_selHolder = fb.AcquireUiSelectionHolder();
 g_selHolder.SetPlaylistSelectionTracking();
-var g_repaint = 0;
 var g_seconds = 0;
 var g_timer1 = false, need_repaint = false;
 // full_repaint() uses a one-shot 40ms batching timer instead of an always-running poll.
@@ -28,14 +27,11 @@ var smooth_scroll = { shown: null, active: false, from: 0, target: 0, start: 0, 
 var SMOOTH_SCROLL_TRACE = !!window.GetProperty("SYSTEM.Trace smooth scroll", false);
 // drag'n drop from windows system
 var g_dragndrop_status = false;
-var g_dragndrop_x = -1;
 var g_dragndrop_y = -1;
 var g_dragndrop_bottom = false;
-var g_dragndrop_timer = false;
 var g_dragndrop_trackId = -1;
 var g_dragndrop_rowId = -1;
 var g_dragndrop_targetPlaylistId = -1;
-var g_dragndrop_total_before = 0;
 // font vars
 var g_fname, g_fsize, g_fstyle;
 var g_font = null;
@@ -245,10 +241,6 @@ function get_row_density_preset() {
 	return row_density_presets[properties.rowDensity];
 };
 
-function get_row_density_label() {
-	return get_row_density_preset().label;
-};
-
 // jssp fades secondary text with setAlpha(colour, N) because it draws through DirectWrite.
 // JSPlaylist draws text with gr.GdiDrawText, which is plain GDI and silently discards the
 // alpha byte - which is why "& 0xafffffff" had no visible effect. The equivalent here is an
@@ -282,15 +274,9 @@ function get_loved_tf() {
 };
 loved_tf = get_loved_tf();
 
-// Is there anything that can actually toggle loved state?
-function loved_can_write() {
-	return PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz() || foo_lastfm_playcount_sync || foo_playcount || foo_enhanced_playcount;
-};
-
 // Is the component backing the CURRENTLY SELECTED rating source (per the
 // global PlaybackStatsSource setting - see jsplitter\rivage\shared\
-// playback_stats_source.js) actually installed? Mirrors loved_can_write()'s
-// shape for the rating stars in WSHplaylist.js's "up" mouse handler.
+// playback_stats_source.js) actually installed? For the rating stars in WSHplaylist.js's "up" mouse handler.
 function ratingCanWrite() {
 	return PlaybackStatsSource.isPlaycount2003() ? foo_playcount_2003 : foo_playcount;
 };
@@ -310,29 +296,25 @@ function writeRatingCommand(metadb, value) {
 };
 
 // Toggle loved for a handle. Loves/unloves locally AND on Last.fm when the sync
-// component is present. No file tags are ever written.
+// component is present. No file tags or ratings are ever written. True if a command ran.
 function toggle_loved(metadb, currently_loved) {
 	if (!metadb)
-		return;
+		return false;
 
-	var action = currently_loved ? "Unlove" : "Love";
+	var ran = false;
 
 	// Last.fm side, through whichever installed component has a love command
 	// (foo_scrobbler, Last.fm Playcount Sync, foo_scrobble, ...; see shared\foobar_actions.js)
 	if (properties.lovedSyncLastfm) {
-		RivageCommands.tryContextCommands(currently_loved ? RivageCommands.COMMANDS.lastfmUnlove : RivageCommands.COMMANDS.lastfmLove, metadb);
+		ran = RivageCommands.tryContextCommands(currently_loved ? RivageCommands.COMMANDS.lastfmUnlove : RivageCommands.COMMANDS.lastfmLove, metadb);
 	};
 
-	// Local side: Ultimate Playcount's own loved mark when it is the source,
-	// else foo_playcount's rating store, so the heart survives without network
+	// Local side: Ultimate Playcount's own loved mark when it is the source.
 	// Under ListenBrainz, Ultimate Playcount also sends the mark there (with a user token).
 	if (PlaybackStatsSource.isUltimate() || PlaybackStatsSource.isListenBrainz()) {
-		RivageCommands.tryContextCommands(RivageCommands.ultimateLoveCommands(!currently_loved), metadb);
-	} else if (foo_playcount) {
-		try {
-			fb.RunContextCommandWithMetadb("Playback Statistics/Rating/" + (currently_loved ? "<not set>" : "5"), metadb, 8);
-		} catch (e) {};
+		if (RivageCommands.tryContextCommands(RivageCommands.ultimateLoveCommands(!currently_loved), metadb)) ran = true;
 	};
+	return ran;
 };
 
 // =================================================================== // Quick search state
@@ -388,9 +370,6 @@ system_init();
 var tf_group_key = null;
 // tf fields used in incremental search feature
 var tf_artist = fb.TitleFormat("$if(%length%,%artist%,'Stream')");
-var tf_albumartist = fb.TitleFormat("$if(%length%,%album artist%,'Stream')");
-var tf_bitrate = fb.TitleFormat("$if(%__bitrate_dynamic%,$if(%el_isplaying%,%__bitrate_dynamic%'K',$if($stricmp($left(%codec_profile%,3),'VBR'),%codec_profile%,%__bitrate%'K')),$if($stricmp($left(%codec_profile%,3),'VBR'),%codec_profile%,%__bitrate%'K'))");
-var tf_bitrate_playing = fb.TitleFormat("$if(%__bitrate_dynamic%,$if(%_isplaying%,$select($add($mod(%_time_elapsed_seconds%,2),1),%__bitrate_dynamic%,%__bitrate_dynamic%),%__bitrate_dynamic%),%__bitrate%)'K'");
 
 // =================================================================== // Singletons
 cRow = { // references of row height (zoom 100%)

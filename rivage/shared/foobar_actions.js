@@ -341,9 +341,13 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         return ok;
     }
 
+    function lovedTracksQuery() {
+        return PlaybackStatsSource.lovedFields().map(function (field) { return field + " GREATER 0"; }).join(" OR ");
+    }
+
     function showLovedTracks() {
         try {
-            fb.ShowLibrarySearchUI(PlaybackStatsSource.lovedFields().map(function (field) { return field + " GREATER 0"; }).join(" OR "));
+            fb.ShowLibrarySearchUI(lovedTracksQuery());
             return true;
         } catch (e) {
             return false;
@@ -378,6 +382,7 @@ var RivageCommands = typeof RivageCommands !== "undefined" ? RivageCommands : (f
         toggleHatedHandle: toggleHatedHandle,
         openLastfmPreferences: openLastfmPreferences,
         importLastfmLovedTracks: importLastfmLovedTracks,
+        lovedTracksQuery: lovedTracksQuery,
         showLovedTracks: showLovedTracks
     });
 })();

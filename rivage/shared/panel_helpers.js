@@ -8,6 +8,23 @@ function cleanSpaces(value) {
     return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
+// Comparison key for names in any alphabet: no case, punctuation or Latin accents. Marks
+// of other scripts stay, since they tell words apart there (Japanese, Hindi, Thai).
+function normalizeBasic(value) {
+    return String(value || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/&/g, ' and ')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+        .trim();
+}
+
+// A name of symbols only ("!!!") is its own key; an empty one would be shared by them all.
+function normalizeArtist(value) {
+    return normalizeBasic(value).replace(/^the\s+/, '') || cleanSpaces(value).toLowerCase();
+}
+
 function plural(n, singular, pluralForm) {
     return n + ' ' + (n === 1 ? singular : (pluralForm || singular + 's'));
 }

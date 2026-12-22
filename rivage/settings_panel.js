@@ -1234,10 +1234,10 @@ function confirmClearCache(id) {
     var result, token;
     if (!c || cacheClearPending[id]) return;
     try {
-        result = utils.MessageBox(window.ID,
+        result = utils.MessageBox(
             "Clear the " + c.label + " cache (" + cacheSizeText(id) + ")?\n\n" +
             "Nothing in your library is touched. The panel downloads what it needs again the next time it is used.",
-            "RVG Settings", MB_YESNO | MB_ICONWARNING);
+            "RVG Settings", MB_YESNO, MB_ICONWARNING);
     } catch (e) {
         return;
     }
@@ -1346,7 +1346,7 @@ function doExportSettings() {
         totalSettings = countExportedSettings(payload);
 
         try {
-            utils.WriteTextFile(path, json, false);
+            if (utils.WriteTextFile(path, json, false) === false) throw new Error("foobar2000 could not write to this location.");
         } catch (e) {
             showInfoDialog("Could not write the export file:\n" + e, "RVG Settings \u2014 Export", path);
             return;

@@ -1608,6 +1608,7 @@ function apply_lastfm_credentials(creds) {
 function on_notify_data(name, info) {
 	var colour;
 	if (SharedThemeProtocol.consume(name, info)) return;
+	if (MusicBrainzGate.consume(name, info)) return;
 	if (LastfmCredentialsProtocol.consume(name, info, apply_lastfm_credentials)) return;
 
 	if (SettingsRegistry.provide(name, info, SETTINGS_PANEL_ID, PlaybackStatsSource.onlineName(), getMySettings)) return;

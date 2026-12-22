@@ -32,6 +32,8 @@ include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\visible_paint_work.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\mica_backdrop.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\resizing_mode_protocol.js');
 include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\divider_highlight.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\splitter_panels.js');
+include(fb.ProfilePath + 'jsplitter\\rivage\\shared\\splitter_layout_queue.js');
 
 const LEGACY_LEFT_WIDTH_PROPERTY = 'RIVAGE.Layout.Middle.LeftSideWidth';
 const LEFT_FRACTION_PROPERTY = 'RIVAGE.Layout.Middle.LeftSideFraction.v2';
@@ -43,23 +45,8 @@ const DIVIDER_HIT_SIZE = 8;
 const MIN_LEFT_WIDTH = 200;
 const MIN_RIGHT_WIDTH = 200;
 
-const MAX_TRANSIENT_RETRIES = 4;
-const TRANSIENT_RETRY_DELAY = 30;
-const RECOVERY_RETRY_DELAY = 1500;
-
 let resizingModeEnabled = true;
 let draggingDivider = false;
-let backgroundColour = getBackgroundColour();
-let scriptActive = true;
-
-let layoutPending = true;
-let layoutBusy = false;
-let workScheduled = false;
-let workTimer = null;
-let retryScheduled = false;
-let retryTimer = null;
-let transientRetryCount = 0;
-let recoveryRetryMode = false;
 
 const dividerHighlight = DividerHighlight.create({
     orientation: 'vertical',
@@ -74,14 +61,6 @@ function fractionToPercent(fraction) {
 
 function percentToFraction(percent) {
     return RivageUI.clamp(percent / 100, 0, 1);
-}
-
-function hostIsVisible() {
-    try {
-        return window.IsVisible !== false;
-    } catch (e) {
-        return true;
-    }
 }
 
 function getDividerWidth() {
@@ -156,62 +135,6 @@ function saveLayout() {
     } catch (e) {
         return false;
     }
-}
-
-function getPanel(caption) {
-    try {
-        return window.GetPanel(caption);
-    } catch (e) {
-        return null;
-    }
-}
-
-function preparePanel(panel) {
-    if (!panel) return false;
-
-    try {
-        if (panel.ShowCaption !== false) panel.ShowCaption = false;
-        if (panel.Locked !== true) panel.Locked = true;
-        RivageBackdrop.configureChildPanel(panel);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-function movePanel(panel, x, y, width, height) {
-    if (!panel) return false;
-
-    try {
-        if (
-            Number(panel.X) !== x || Number(panel.Y) !== y ||
-            Number(panel.Width) !== width || Number(panel.Height) !== height
-        ) {
-            panel.Move(x, y, width, height);
-        }
-        RivageBackdrop.noteChildPanel(panel);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-function getBackgroundColour() {
-    try {
-        return RivageUI.createTheme({ mode: 'host' }).background;
-    } catch (e) { }
-
-    try {
-        return window.GetColourCUI(3);
-    } catch (e2) { }
-
-    try {
-        return window.GetColourDUI(1);
-    } catch (e) { }
-
-    logDiagnostic('neither GetColourCUI nor GetColourDUI is available; ' +
-        'the divider is using a hardcoded fallback colour.', true);
-    return 0xff202124;
 }
 
 function setResizingModeEnabled(enabled) {
@@ -315,114 +238,6 @@ function layoutPanels() {
     return complete;
 }
 
-function cancelRetryTimer() {
-    if (retryTimer !== null) {
-        try { window.ClearTimeout(retryTimer); } catch (e) { }
-    }
-    retryTimer = null;
-    retryScheduled = false;
-}
-
-function resetRetryLane() {
-    transientRetryCount = 0;
-    recoveryRetryMode = false;
-}
-
-function scheduleRetry() {
-    if (!scriptActive || retryScheduled || !layoutPending || !hostIsVisible()) {
-        return false;
-    }
-
-    const delay = recoveryRetryMode ? RECOVERY_RETRY_DELAY : TRANSIENT_RETRY_DELAY;
-    if (!recoveryRetryMode) {
-        transientRetryCount++;
-        if (transientRetryCount >= MAX_TRANSIENT_RETRIES) {
-            recoveryRetryMode = true;
-        }
-    }
-
-    retryScheduled = true;
-    try {
-        retryTimer = window.SetTimeout(function () {
-            retryTimer = null;
-            retryScheduled = false;
-            if (!scriptActive || !hostIsVisible()) return;
-            scheduleLayoutWork();
-        }, delay);
-        return true;
-    } catch (e) {
-        retryTimer = null;
-        retryScheduled = false;
-        return false;
-    }
-}
-
-function runPendingLayout() {
-    if (layoutBusy || !layoutPending) {
-        return !layoutPending;
-    }
-
-    layoutBusy = true;
-    let complete = false;
-    try {
-        complete = layoutPanels();
-        layoutPending = !complete;
-        return complete;
-    } finally {
-        layoutBusy = false;
-    }
-}
-
-function scheduleLayoutWork() {
-    if (!scriptActive || workScheduled || layoutBusy || !layoutPending || !hostIsVisible()) {
-        return false;
-    }
-
-    workScheduled = true;
-    try {
-        workTimer = window.SetTimeout(function () {
-            workTimer = null;
-            workScheduled = false;
-            if (!scriptActive || !hostIsVisible()) return;
-
-            if (runPendingLayout()) {
-                resetRetryLane();
-                cancelRetryTimer();
-            } else {
-                scheduleRetry();
-            }
-        }, 0);
-        return true;
-    } catch (e) {
-        workTimer = null;
-        workScheduled = false;
-        return false;
-    }
-}
-
-function requestDeferredLayout(resetRetries) {
-    layoutPending = true;
-    if (resetRetries) {
-        resetRetryLane();
-        cancelRetryTimer();
-    }
-    scheduleLayoutWork();
-}
-
-// Dragging remains synchronous for pointer responsiveness; a failed native move
-// falls back into the same deferred recovery lane as ordinary resize work.
-function layoutDuringDrag() {
-    layoutPending = true;
-    if (runPendingLayout()) {
-        resetRetryLane();
-        cancelRetryTimer();
-        return true;
-    }
-
-    scheduleRetry();
-    return false;
-}
-
 function on_mouse_lbtn_down(x, y) {
     if (isOverDivider(x)) {
         draggingDivider = true;
@@ -496,11 +311,6 @@ function on_mouse_lbtn_dblclk(x, y) {
     repaintDivider();
 }
 
-function on_size() {
-    // JSplitter can dispatch on_size while its native child collection is mutating.
-    requestDeferredLayout(true);
-}
-
 function on_paint(gr) {
     if (layoutPending && hostIsVisible()) {
         scheduleLayoutWork();
@@ -544,12 +354,6 @@ function on_paint(gr) {
         dividerWidth,
         Math.max(0, window.Height)
     );
-}
-
-function on_colours_changed() {
-    backgroundColour = getBackgroundColour();
-    if (RivageBackdrop.isSharedArtworkSurfaceMode()) SharedThemeProtocol.requestRepaint();
-    else repaintDivider();
 }
 
 function on_notify_data(name, info) {
