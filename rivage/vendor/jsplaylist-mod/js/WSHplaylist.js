@@ -116,8 +116,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 	this.parseTF = function (tf, default_color) {
 		var result = Array(tf, default_color);
 		var txt = "",
-		i = 1,
-		tmp = "";
+		i = 1;
 		var pos = tf.indexOf(String.fromCharCode(3));
 		if (pos > -1) {
 			var tab = tf.split(String.fromCharCode(3));
@@ -126,10 +125,9 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 			if (pos > 0)
 				txt = tab[0];
 			// get color and other text part
-			tmp = tab[1];
-			result[1] = eval("0xFF" + tmp.substr(4, 2) + tmp.substr(2, 2) + tmp.substr(0, 2));
+			result[1] = tf_colour(tab[1], default_color);
 			while (i < fin) {
-				txt = txt + tab[i + 1];
+				txt = txt + (tab[i + 1] || "");
 				i += 2;
 			};
 			result[0] = txt;

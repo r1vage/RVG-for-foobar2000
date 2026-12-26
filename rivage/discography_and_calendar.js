@@ -734,8 +734,14 @@ function addLibraryArtistName(value, nameKeys, nameByKey) {
     }
 }
 
+// What the panel said before indexing; put back when no releases are loaded to describe.
+let statusBeforeIndexing = null;
+
 function rebuildLibraryIndex() {
     libraryReady = false;
+    if (!statusBeforeIndexing || !/^Library index failed/.test(statusText)) {
+        statusBeforeIndexing = { text: statusText, isError: statusIsError };
+    }
     libraryIndexDebug = { state: 'building', at: Date.now(), trackCount: 0, enrichedMbids: 0, error: '' };
     statusText = viewMode === 'calendar'
         ? 'Indexing artists in the foobar2000 library...'
@@ -857,6 +863,8 @@ function rebuildLibraryIndex() {
     } else if (rawReleaseGroups.length) {
         renderReleaseRows();
     } else {
+        statusText = statusBeforeIndexing.text;
+        statusIsError = statusBeforeIndexing.isError;
         window.Repaint();
     }
     return true;

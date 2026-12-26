@@ -973,6 +973,191 @@ test('Rewind and Rediscover keep a limited number of covers', () => {
     assert.deepStrictEqual([...covers2.keys()], ['b', 'c']);
 });
 
+// ---- Small fixes ----
+
+test('Playlist: a tag edit regroups the list, keeps closed groups closed and the scroll position', () => {
+    const context = playlistContext();
+    const result = vm.runInContext(`
+        ${functionSource(read('vendor/jsplaylist-mod/js/main.js'), 'regroup_after_tag_edit')}
+        ${functionSource(read('vendor/jsplaylist-mod/js/main.js'), 'edit_touches_list')}
+        ${functionSource(read('vendor/jsplaylist-mod/js/main.js'), 'on_metadb_changed')}
+        var timers = 0, g_metadb = null, g_regroup_timer = false, g_direct_search_values = ['old'];
+        window.SetTimeout = function () { return ++timers; };
+        properties.autocollapse = false;
+        p.scrollbar = { setCursor: function () { } };
+        p.list = {
+            offset: 7, totalRowVisible: 5, handleList: { Find: function (h) { return h === 'here' ? 0 : -1; } },
+            groups: [{ start: 0, collapsed: true }, { start: 10, collapsed: false }],
+            init_groups: function () { this.groups = [0, 4, 10].map(function (s) { return { start: s, collapsed: false }; }); },
+            getTotalRows: function () { return 40; }, setItems: function () { }
+        };
+        on_metadb_changed(); on_metadb_changed({ Count: 1, 0: 'here' }, true); on_metadb_changed({ Count: 1, 0: 'elsewhere' }, false);
+        var ignored = timers;
+        on_metadb_changed({ Count: 1, 0: 'here' }, false);
+        regroup_after_tag_edit();
+        [ignored, timers, g_direct_search_values.length, p.list.groups.map(function (g) { return g.collapsed; }), p.list.offset].join();`, context);
+    assert.strictEqual(result, '0,1,0,true,true,false,7');
+});
+
+test('Playlist: a tag holding the colour marker is drawn as plain text', () => {
+    const colour = loadFunctions('vendor/jsplaylist-mod/js/WSHcommon.js', ['tf_colour'], 'tf_colour');
+    assert.strictEqual(colour('0000FF', 5), 0xFFFF0000);
+    assert.strictEqual(colour('oops', 5), 5);
+    assert.strictEqual(colour(undefined, 5), 5);
+});
+
+test('Playlist: a one-letter name in any alphabet is accepted, a blank one is not', () => {
+    const rename = (text) => {
+        const names = [];
+        loadFunctions('vendor/jsplaylist-mod/js/main.js', ['renamePlaylist'], 'renamePlaylist', ['p', 'plman', 'full_repaint'],
+            [{ playlistManager: { inputbox: { text }, inputboxID: 0, playlists: [{ name: 'old', idx: 0 }] } },
+                { RenamePlaylist: (i, name) => names.push(name) }, () => { }])();
+        return names;
+    };
+    assert.deepStrictEqual(rename('\u042f'), ['\u042f']);
+    assert.deepStrictEqual(rename('  '), []);
+});
+
+test('Spectrum: mirrored arrangements show every band once on each side', () => {
+    const src = read('spectrum_panel.js');
+    ['low-centre', 'low-edges'].forEach((order) => [1, 2, 9, 10, 64].forEach((count) => {
+        const level = new Function('settings', ['mirroredRank', 'bandForSlot', 'lastBandForSlot', 'levelForSlot']
+            .map((n) => functionSource(src, n)).join('\n') + 'return levelForSlot;')({ spectrumOrder: order });
+        for (let band = 0; band < count; band++) {
+            const levels = Array.from({ length: count }, (v, i) => i === band ? 1 : 0);
+            const lit = levels.map((v, slot) => slot).filter((slot) => level(levels, slot, count));
+            assert.ok(lit.length === 2 && lit[0] + lit[1] === count - 1 || lit.length === 1 && lit[0] * 2 === count - 1,
+                [order, count, band, lit].join(' '));
+            if (count === 10 && band === 0) assert.deepStrictEqual(lit, order === 'low-centre' ? [4, 5] : [0, 9]);
+        }
+    }));
+});
+
+test('VU meter: channels are named by speaker position', () => {
+    const names = (config, count) => {
+        const src = read('vu_meter_panel.js');
+        const name = new Function('vuMeter', src.match(/var CHANNEL_NAMES = .*/)[0] + functionSource(src, 'channelName') + 'return channelName;')(
+            { channels: { config } });
+        return Array.from({ length: count }, (v, i) => name(i, count)).join(' ');
+    };
+    assert.strictEqual(names(0x3, 2), 'L R');
+    assert.strictEqual(names(0x3F, 6), 'L R C LFE BL BR');
+    assert.strictEqual(names(0x60F, 6), 'L R C LFE SL SR');
+    assert.strictEqual(names(0x33, 4), 'L R BL BR');
+    assert.strictEqual(names(0, 2), 'L R');
+});
+
+test('Track info: a date finds the whole year, other fields match exactly', () => {
+    const queries = [];
+    const src = read('trackinfo_panel.js');
+    const method = (name) => {
+        const start = src.indexOf('    this.' + name + ' = function');
+        return src.slice(start, src.indexOf('\n    };', start) + 7);
+    };
+    const panel = new Function('plman', ['clean_text', 'format_query_value'].map((n) => functionSource(src, n)).join('\n') +
+        'return new (function () {' + method('make_query_action') + method('create_autoplaylist') + '})();')(
+        { PlaylistCount: 0, CreateAutoPlaylist: (i, name, query) => queries.push(query) && -1 });
+    panel.create_autoplaylist(panel.make_query_action('DATE', ['1997'], 'Date', 'HAS'));
+    panel.create_autoplaylist(panel.make_query_action('GENRE', ['Rock'], 'Genre'));
+    assert.deepStrictEqual(queries, ['DATE HAS 1997', 'GENRE IS Rock']);
+    assert.ok(/'Date',\s*'HAS'/.test(src));
+});
+
+test('Live shows: an error reply is a failure even when it is valid JSON', () => {
+    const run = (status) => {
+        const log = [];
+        loadFunctions('live_shows_panel.js', ['on_http_request_done'], 'on_http_request_done',
+            ['scriptActive', 'requests', 'handleRequestFailure', 'safeJson', 'setNetworkDebug', 'handleTicketmasterEvents', 'consecutiveTransientErrors'],
+            [true, { take: () => ({ kind: 'tm-events' }), unblock() { } }, () => log.push('failed'), JSON.parse, () => { }, () => log.push('kept'), 0])(1, true, '{}', status);
+        return log.join();
+    };
+    assert.strictEqual(run(401), 'failed');
+    assert.strictEqual(run(200), 'kept');
+});
+
+test('Rediscover: a play soon after a scan is read later, once', () => {
+    const waits = [];
+    let scans = 0, fire;
+    const changed = new Function('window', 'Date', 'requestScan', `
+        var data = {}, shownKeys = { a: 1 }, playedTimer = 0, lastScanAt = 1000, RESCAN_MIN_MS = 600;
+        function handleKey(h) { return h; }
+        ${functionSource(read('rediscover_panel.js'), 'on_metadb_changed')}
+        return on_metadb_changed;`)({ SetTimeout: (fn, ms) => { fire = fn; return waits.push(ms); } }, { now: () => 1100 }, () => scans++);
+    changed({ Count: 1, 0: 'b' });
+    changed({ Count: 1, 0: 'a' });
+    changed({ Count: 1, 0: 'a' });
+    assert.deepStrictEqual([waits, scans], [[500], 0]);
+    fire();
+    assert.strictEqual(scans, 1);
+});
+
+test('MusicBrainz tagger: a hidden panel does not look up the selection', () => {
+    let visible = false, refreshed = 0;
+    const panel = new Function('window', 'VisiblePaintWork', 'refreshSelection', `
+        let scriptActive = true, selectionTimer = 0, selectionStale = false;
+        const SELECTION_DEBOUNCE_MS = 1, clearTimer = () => { };
+        ${functionSource(read('musicbrainz_tagger.js'), 'scheduleSelectionRefresh')}
+        return { change: scheduleSelectionRefresh, stale: () => selectionStale };`)(
+        { SetTimeout: (fn) => { fn(); return 0; } }, { isVisible: () => visible }, () => refreshed++);
+    panel.change();
+    assert.deepStrictEqual([refreshed, panel.stale()], [0, true]);
+    visible = true;
+    panel.change();
+    assert.strictEqual(refreshed, 1);
+});
+
+test('Mini Player: a maximized window is restored first and maximized again on the way back', () => {
+    const src = read('splitters/root_splitter.js');
+    const log = [], timers = [], saved = {};
+    const main = { IsMaximized: true, X: 5, Y: 5, Width: 900, Height: 700, Restore: () => log.push('restore'),
+        Maximize: () => log.push('maximize'), Move: (x, y, w, h) => log.push('move ' + w) };
+    const names = ['isMainWindowMaximized', 'maximizeMainWindow', 'enterMiniMode', 'shrinkToMiniPlayer', 'exitMiniMode',
+        'getMainWindow', 'isUsableRect', 'readCurrentWindowRect', 'applyWindowRect'];
+    const mini = new Function('fb', 'window', 'saved', `
+        let miniModeActive = false, miniUnmaximizeTimer = null, miniBackdropRefreshPending = false;
+        const MINI_MIN_SIZE = 80, MINI_PANEL_CAPTION = 'm', MINI_UNMAXIMIZE_POLLS = 40, MINI_UNMAXIMIZE_POLL_MS = 50;
+        const MINI_NORMAL_RECT_PROPERTY = 'normal', MINI_RECT_PROPERTY = 'mini', MINI_WAS_ACTIVE_PROPERTY = 'active', MINI_PREV_MAXIMIZED_PROPERTY = 'max';
+        const MINI_PREV_ALWAYS_ON_TOP_PROPERTY = 'top', MINI_PREV_LOCK_WINDOW_SIZE_PROPERTY = 'lock';
+        const miniPlayerSettings = {}, MiniPlayerProtocol = { broadcastState() { } };
+        const yes = () => true, no = () => false, writeProperty = (k, v) => { saved[k] = v; return true; }, writeJsonProperty = writeProperty;
+        const readBooleanProperty = (k) => !!saved[k], readJsonProperty = (k) => saved[k], acquirePanel = () => ({ ok: true, panel: {} });
+        const logDiagnostic = no, isPolicyRestorePending = no, isAlwaysOnTop = no, isWindowSizeLocked = no, closeQuickSwitcher = no, requestDeferredLayout = no;
+        const setWindowSizeLocked = yes, applyMiniWindowFrame = yes, setAlwaysOnTopVerified = yes, restoreNormalWindowPolicies = yes;
+        const defaultMiniRect = () => ({ x: 0, y: 0, w: 340, h: 120 });
+        ${names.map((n) => functionSource(src, n)).join('\n')}
+        return { enter: enterMiniMode, exit: exitMiniMode };`)({ Window: main }, { SetTimeout: (fn) => timers.push(fn) }, saved);
+    mini.enter();
+    mini.enter();
+    assert.deepStrictEqual([log, timers.length], [['restore'], 1], 'waits, and a second press does nothing');
+    main.IsMaximized = false; main.Width = 800;
+    timers[0]();
+    mini.exit();
+    assert.deepStrictEqual(log, ['restore', 'move 340', 'move 800', 'maximize']);
+    log.length = 0;
+    mini.enter();
+    mini.exit();
+    assert.ok(!log.includes('maximize'), 'a normal window stays normal');
+});
+
+test('the middle and root splitters end a drag whose release was lost, and do not jump on the press', () => {
+    [['splitters/middle_splitter.js', 'getDividerX', 'preferredLeftWidth'], ['splitters/root_splitter.js', 'getTopBarHeight', 'preferredTopBarHeight']]
+        .forEach(([file, position, size]) => {
+            const drag = new Function(`
+                let draggingDivider = false, dividerGrabOffset = 0, saves = 0, leftFraction = 0, ${size} = 100;
+                const MK_LBUTTON = 1, RivageUI = { clamp: (v) => v }, none = () => 0, dividerHighlight = { dragging() { }, hover() { } };
+                const isOverDivider = () => true, ${position} = () => 100, saveLayout = () => { saves++; }, layoutDuringDrag = none, repaintDivider = none;
+                const getMinimumLeftWidth = none, getMaximumLeftWidth = none, getMinimumTopBarHeight = none, getMaximumTopBarHeight = none, getAvailableWidth = none;
+                ${['on_mouse_lbtn_down', 'on_mouse_move', 'on_mouse_lbtn_up'].map((n) => functionSource(read(file), n)).join('\n')}
+                return { down: on_mouse_lbtn_down, move: on_mouse_move, state: () => [${size}, draggingDivider, saves].join() };`)();
+            drag.down(103, 103);
+            drag.move(103, 103, 1);
+            assert.strictEqual(drag.state(), '100,true,0', file);
+            drag.move(113, 113, 1);
+            drag.move(150, 150, 0);
+            assert.strictEqual(drag.state(), '110,false,1', file);
+        });
+});
+
 // Accepts any call or property, for the parts of a panel a test does not look at.
 const anything = () => new Proxy(function () { }, {
     get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()

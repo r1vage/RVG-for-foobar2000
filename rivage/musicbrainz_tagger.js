@@ -193,6 +193,7 @@ let generation = 0;
 let scriptActive = true;
 let initTimer = 0;
 let selectionTimer = 0;
+let selectionStale = false; // changed while the panel was hidden
 let initialLoadPending = true;
 
 const requests = SerialRequestQueue.create({
@@ -1548,6 +1549,10 @@ function paintFieldRow(gr, row, index, y) {
 
 function on_paint(gr) {
     runInitialContentLoad();
+    if (selectionStale) {
+        selectionStale = false;
+        scheduleSelectionRefresh();
+    }
 
     // Rectangular backdrop before anti-aliasing: GDI+ shape smoothing filters the
     // DrawImage destination edge into a visible seam on the left and top rows.
@@ -2067,6 +2072,10 @@ function scheduleSelectionRefresh() {
     selectionTimer = window.SetTimeout(function () {
         selectionTimer = 0;
         if (!scriptActive) return;
+        if (!VisiblePaintWork.isVisible()) {
+            selectionStale = true;
+            return;
+        }
         refreshSelection(true);
     }, SELECTION_DEBOUNCE_MS);
 }

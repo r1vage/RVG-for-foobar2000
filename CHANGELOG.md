@@ -42,6 +42,19 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 - **Quick switcher:** searching for several words is faster in large libraries.
 - Changing the tags of many files at once no longer slows down Track info and Lyrics.
 - Cancelling a colour picker no longer switches the accent or a button to a custom colour.
+- **Playlist:** editing tags regroups the list and updates the search right away, without losing your place.
+- **Playlist:** a playlist can have a one-letter name in any alphabet, and files dropped on the cover column or the scrollbar are added at the end.
+- **Mini Player:** it can be opened while the foobar2000 window is maximized, and the window is maximized again when you go back.
+- **Spectrum:** the arrangements with bass in the centre or at the edges left out about half of the frequencies. They show all of them now.
+- **VU meter:** surround channels are named by their real speaker position.
+- **Track info:** clicking a date such as 1997-05-21 lists everything from that year, and clicking a file path with double spaces in it opens the folder.
+- **Live shows:** an error from Ticketmaster is no longer remembered as "no shows", and clearing the cache looks the shows up again.
+- **Rediscover:** tracks you play within 10 minutes of the last refresh are now picked up too, a little later.
+- **MusicBrainz tagger:** it no longer searches while its panel is hidden.
+- **Discography:** "Indexing the foobar2000 library..." no longer stays on screen after indexing has finished.
+- **Top bar:** the title and artist update when you edit the tags of the playing track.
+- Dragging the divider under the top bar or between the two sides no longer jumps at the start or sticks to the mouse.
+- A new ListenBrainz token works at once in the Last.fm panel, and the Health page checks again after you change an account.
 
 ## [1.2.0] - 2026-12-22
 

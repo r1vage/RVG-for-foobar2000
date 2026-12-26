@@ -1014,6 +1014,7 @@ function setLastfmCredentials(apiKey, username) {
 
     lastfmApiKey = nextApiKey;
     lastfmUsername = nextUsername;
+    healthResult = null;
     LastfmCredentialsProtocol.broadcast({ apiKey: lastfmApiKey, username: lastfmUsername });
     return true;
 }
@@ -2547,7 +2548,10 @@ function applyGlobalSetting(settingId, value) {
     }
     // Tell every panel, not just those that read Global settings themselves, so none
     // keeps the old choice and hands it back later.
-    if (PlaybackStatsSource.applySetting(settingId, value)) PlaybackStatsSource.broadcast();
+    if (PlaybackStatsSource.applySetting(settingId, value)) {
+        healthResult = null;
+        PlaybackStatsSource.broadcast();
+    }
 }
 
 function on_notify_data(name, info) {

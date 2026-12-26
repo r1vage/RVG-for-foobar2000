@@ -763,6 +763,7 @@ function on_notify_data(name, info) {
 
 // A listed track was played (or retagged): read the library again, at most
 // every 10 minutes, and only once the panel is visible.
+var playedTimer = 0;
 function on_metadb_changed(handleList) {
     if (!data) return;
     var hit = false;
@@ -770,7 +771,11 @@ function on_metadb_changed(handleList) {
         var count = handleList.Count;
         for (var i = 0; i < count && !hit; i++) hit = !!shownKeys[handleKey(handleList[i])];
     } catch (e) { hit = false; }
-    if (hit && Date.now() - lastScanAt >= RESCAN_MIN_MS) requestScan(true);
+    if (!hit || playedTimer) return;
+    playedTimer = window.SetTimeout(function () {
+        playedTimer = 0;
+        requestScan(true);
+    }, Math.max(0, lastScanAt + RESCAN_MIN_MS - Date.now()));
 }
 
 // foobar2000 reports a big change in many small parts; wait for the last one.

@@ -158,7 +158,7 @@ oPlaylistManager = function (obj_name) {
 		var s = Math.max(g_z16, Math.min(rowH - zoom(6, g_dpi), zoom(22, g_dpi)));
 		var r = Math.max(2, Math.floor(s / 4));
 		var use_icons = ICONS.available();
-		var glyph = use_icons ? chars.close : String.fromCharCode(209);
+		var glyph = use_icons ? ICONS.get("close") : String.fromCharCode(209);
 		var glyph_font = use_icons
 			? gdi_font(ICONS.fontName, Math.max(8, Math.round(g_font_icon.Size * 0.72)), 0)
 			: gdi_font(g_font_wd2.Name, g_font_wd2.Size - g_z8, 0);

@@ -2295,25 +2295,38 @@ function computeLayout() {
     return plotRect;
 }
 
+// Steps from the end of the panel that shows the lowest band.
+function mirroredRank(slot, count) {
+    var fromCentre = Math.floor(Math.abs(slot - (count - 1) / 2));
+    return settings.spectrumOrder === 'low-centre' ? fromCentre : Math.ceil(count / 2) - 1 - fromCentre;
+}
+
 // Maps a display slot to a band index. This is what turns the analyser's
-// low-to-high band array into the four supported spectrum arrangements.
+// low-to-high band array into the four supported spectrum arrangements. The two
+// mirrored ones show each band twice, so a slot covers a run of bands (about two).
 function bandForSlot(slot, count) {
     switch (settings.spectrumOrder) {
     case 'low-right':
         return count - 1 - slot;
     case 'low-centre':
-    case 'low-edges': {
-        var centre = (count - 1) / 2;
-        var minimumDistance = count % 2 === 0 ? 0.5 : 0;
-        var span = Math.max(1, centre - minimumDistance);
-        var distance = (Math.abs(slot - centre) - minimumDistance) / span;
-        distance = Math.max(0, Math.min(1, distance));
-        var band = Math.min(count - 1, Math.round(distance * (count - 1)));
-        return settings.spectrumOrder === 'low-centre' ? band : count - 1 - band;
-    }
+    case 'low-edges':
+        return Math.floor(mirroredRank(slot, count) * count / Math.ceil(count / 2));
     default:
         return slot;
     }
+}
+
+function lastBandForSlot(slot, count) {
+    if (settings.spectrumOrder !== 'low-centre' && settings.spectrumOrder !== 'low-edges') return bandForSlot(slot, count);
+    return Math.floor((mirroredRank(slot, count) + 1) * count / Math.ceil(count / 2)) - 1;
+}
+
+// The loudest band a slot covers.
+function levelForSlot(levels, slot, count) {
+    var last = lastBandForSlot(slot, count);
+    var value = 0;
+    for (var band = bandForSlot(slot, count); band <= last; band++) value = Math.max(value, levels[band]);
+    return value;
 }
 
 // Per-layer opacity for the ghost trail. Layer 1 is the newest afterimage.
@@ -2370,8 +2383,7 @@ function drawMirrorView(gr, r, ramp) {
         var slot;
 
         for (slot = 0; slot < count; slot++) {
-            var band = bandForSlot(slot, count);
-            var value = levels[band];
+            var value = levelForSlot(levels, slot, count);
             // Ghosts skip near-silent bands entirely instead of drawing the
             // minimum-size stub the live layer uses.
             if (ghost && value < 0.012) continue;
@@ -2397,8 +2409,7 @@ function drawMirrorPeaks(gr, r, ramp, slotW, barW, centreY, maxHalf, count) {
     var thickness = scale(settings.peakThickness);
     var slot;
     for (slot = 0; slot < count; slot++) {
-        var band = bandForSlot(slot, count);
-        var offset = analyser.peak[band] * maxHalf;
+        var offset = levelForSlot(analyser.peak, slot, count) * maxHalf;
         if (offset <= 0.5) continue;
         var colour = ramp(1, edgeFadeAt(slot, count));
         var x = Math.round(r.x + slot * slotW + (slotW - barW) / 2);
@@ -2434,8 +2445,7 @@ function drawBarsView(gr, r, ramp) {
         var slot;
 
         for (slot = 0; slot < count; slot++) {
-            var band = bandForSlot(slot, count);
-            var value = levels[band];
+            var value = levelForSlot(levels, slot, count);
             if (ghost && value < 0.012) continue;
 
             var height = ghost
@@ -2456,8 +2466,7 @@ function drawBarsView(gr, r, ramp) {
         var thickness = scale(settings.peakThickness);
         var s;
         for (s = 0; s < count; s++) {
-            var b = bandForSlot(s, count);
-            var peakY = baseY - analyser.peak[b] * r.h;
+            var peakY = baseY - levelForSlot(analyser.peak, s, count) * r.h;
             if (peakY >= baseY - 1) continue;
             fillRectFloat(gr, Math.round(r.x + s * slotW + (slotW - barW) / 2),
                 peakY - thickness, Math.max(1, Math.round(barW)), thickness,
@@ -2470,12 +2479,12 @@ function drawBarsView(gr, r, ramp) {
 
 // Cosine-interpolated band value at a fractional slot position.
 function interpolatedLevel(levels, position, count) {
-    if (position <= 0) return levels[bandForSlot(0, count)];
-    if (position >= count - 1) return levels[bandForSlot(count - 1, count)];
+    if (position <= 0) return levelForSlot(levels, 0, count);
+    if (position >= count - 1) return levelForSlot(levels, count - 1, count);
     var lower = Math.floor(position);
     var t = position - lower;
-    var a = levels[bandForSlot(lower, count)];
-    var b = levels[bandForSlot(lower + 1, count)];
+    var a = levelForSlot(levels, lower, count);
+    var b = levelForSlot(levels, lower + 1, count);
     var smooth = (1 - Math.cos(t * Math.PI)) / 2;
     return a + (b - a) * smooth;
 }
@@ -2580,6 +2589,8 @@ function drawAreaView(gr, r, ramp) {
         } catch (e) { reportFailure('a ghost trail layer could not be drawn', e); }
     }
 
+    var live = levelsForLayer(0);
+
     // The whole reason 'panel' gradient scaling exists. Per-column scaling
     // makes the ribbon's colour a function of both x and y, which no single
     // brush can express, so it has to be sliced into one gradient call per
@@ -2591,7 +2602,7 @@ function drawAreaView(gr, r, ramp) {
         if (ribbonBrush && aimBrushOnce(ribbonBrush, brushKeyFor(EDGE_ID_CENTRE, ribbonBucket), r.y, r.h)) {
             try {
                 gr.FillPolygon(ribbonBrush, 0,
-                    ribbonPolygon(analyser.level, r, 1, count, steps, ribbonLivePointBuffer));
+                    ribbonPolygon(live, r, 1, count, steps, ribbonLivePointBuffer));
                 drawRibbonEdgeFade(gr, r);
                 return;
             } catch (e) {
@@ -2609,7 +2620,7 @@ function drawAreaView(gr, r, ramp) {
 
     for (i = 0; i < columns; i++) {
         var t = i / (columns - 1);
-        var value = interpolatedLevel(analyser.level, t * (count - 1), count);
+        var value = interpolatedLevel(live, t * (count - 1), count);
         var half = Math.max(0.5, value * maxHalf);
         var alpha = edgeFadeAt(Math.round(t * (count - 1)), count);
         var x = r.x + i * columnW;
@@ -2768,9 +2779,9 @@ function drawRadialView(gr, r, ramp) {
         var slot;
 
         for (slot = 0; slot < count; slot++) {
-            var band = bandForSlot(slot, count);
-            if (layer !== 0 && levels[band] < 0.012) continue;
-            var value = levels[band] * valueScale;
+            var level = levelForSlot(levels, slot, count);
+            if (layer !== 0 && level < 0.012) continue;
+            var value = level * valueScale;
             var length = layer === 0
                 ? Math.max(scale(settings.minBarSize), value * span)
                 : value * span;
@@ -2841,6 +2852,7 @@ var cdBrushAim = '';
 var cdArtRequestId = 0;
 var cdArtPendingKey = null;
 var cdArtSettledKey = null;
+var cdImageKey = null; // the track cdImage belongs to
 var cdArtFailedKey = null;
 var cdArtRetryAfter = 0;
 var cdRotationPhase = 0;
@@ -2937,11 +2949,16 @@ function loadCdArtFor(metadb, key) {
         cdArtPendingKey = null;
         if (image) {
             cdImage = processLoadedArt(image);
+            cdImageKey = key;
             rebuildCdBrush();
             cdArtSettledKey = key;
             cdArtFailedKey = null;
             cdArtRetryAfter = 0;
         } else if (lookupFailed) {
+            if (cdImageKey !== key) {
+                cdImage = null;
+                rebuildCdBrush();
+            }
             cdArtFailedKey = key;
             cdArtRetryAfter = Date.now() + CD_ART_RETRY_DELAY_MS;
         } else {
@@ -3112,14 +3129,15 @@ function drawHoverTooltip(gr) {
     if (!analyser.bandCount || mouseX < 0) return;
 
     var band = bandForSlot(hoveredSlot, analyser.bandCount);
+    var lastBand = lastBandForSlot(hoveredSlot, analyser.bandCount);
     var loHz = bandEdgeHz(band, analyser.bandCount);
-    var hiHz = bandEdgeHz(band + 1, analyser.bandCount);
-    var normalised = analyser.level[band];
+    var hiHz = bandEdgeHz(lastBand + 1, analyser.bandCount);
+    var normalised = levelForSlot(analyser.level, hoveredSlot, analyser.bandCount);
     var db = settings.floorDb + normalised * (settings.ceilingDb - settings.floorDb);
     var lines = [
         formatHz(loHz) + ' - ' + formatHz(hiHz),
         (normalised > 0.001 ? db.toFixed(1) : String(settings.floorDb)) + ' dB',
-        'Band ' + (band + 1) + ' of ' + analyser.bandCount
+        (lastBand > band ? 'Bands ' + (band + 1) + '-' + (lastBand + 1) : 'Band ' + (band + 1)) + ' of ' + analyser.bandCount
     ];
 
     drawTooltip(gr, lines, tooltipFont, mouseX, mouseY);

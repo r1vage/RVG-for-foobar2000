@@ -214,6 +214,9 @@ function buildIndex() {
     index = { handles: handles, artists: artists, albums: albums, tracks: tracks, byRaw: byRaw,
         artistMap: artistMap, albumMap: albumMap };
     indexDirty = false;
+    // Tracks without an album are cached by index position, which has just changed.
+    thumbCache.clear();
+    thumbPending.clear();
     console.log('[RVG Quick switcher] indexed ' + count + ' tracks, ' + artists.length + ' artists, ' +
         albums.length + ' albums in ' + (Date.now() - t0) + ' ms (library ' + (t1 - t0) +
         ' ms, tags ' + (t2 - t1) + ' ms, grouping ' + (t3 - t2) + ' ms)');
@@ -1244,8 +1247,8 @@ function on_key_down(vk) {
             selectAllPending = false;
             caret++; caretOn = true; window.RepaintRect(0, 0, ww, M.searchH);
             return;
-        case VK.home: caret = 0; window.RepaintRect(0, 0, ww, M.searchH); return;
-        case VK.end: caret = query.length; window.RepaintRect(0, 0, ww, M.searchH); return;
+        case VK.home: selectAllPending = false; caret = 0; caretOn = true; window.RepaintRect(0, 0, ww, M.searchH); return;
+        case VK.end: selectAllPending = false; caret = query.length; caretOn = true; window.RepaintRect(0, 0, ww, M.searchH); return;
         case VK.back:
             if (selectAllPending) { editQuery('', 0); return; }
             if (!caret) return;

@@ -519,7 +519,8 @@ function coverKeyOf(kind, entry) {
     if (kind === 'track') {
         var track = index.tracks[entry.tracks[0]];
         if (!track) return '';
-        return track.albumKey ? 'album|' + track.albumKey : 'track|' + entry.tracks[0];
+        return track.albumKey ? 'album|' + track.albumKey :
+            'track|' + handleKey(index.handles[track.libraryIndex], ART_FRONT);
     }
     return '';
 }

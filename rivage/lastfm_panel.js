@@ -1597,11 +1597,14 @@ function applyMySetting(settingId, value) {
 }
 
 var lastfm_creds = { apiKey: '', username: '' };
+var applied_listenbrainz_token = '';
 function apply_lastfm_credentials(creds) {
+	var token = PlaybackStatsSource.isListenBrainz() ? PlaybackStatsSource.listenbrainzToken() : '';
 	lastfm_creds = creds;
 	// ListenBrainz needs only a user name; the placeholder key keeps the checks below as they are.
 	if (PlaybackStatsSource.isListenBrainz()) creds = { apiKey: 'listenbrainz', username: PlaybackStatsSource.listenbrainzUser() };
-	if (creds.apiKey === API_KEY && creds.username === opt_username) return;
+	if (creds.apiKey === API_KEY && creds.username === opt_username && token === applied_listenbrainz_token) return;
+	applied_listenbrainz_token = token;
 	invalidate_track_requests();
 	reset_list_cache();
 	API_KEY = creds.apiKey;

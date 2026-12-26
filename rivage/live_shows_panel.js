@@ -636,7 +636,8 @@ function on_http_request_done(taskId, success, responseText, status) {
     if (!scriptActive) return;
     const context = requests.take(taskId);
     if (!context) return;
-    if (!success) {
+    // An error reply can be valid JSON too, and would be kept as "no shows".
+    if (!success || Number(status) >= 300) {
         handleRequestFailure(context, Number(status || 0), responseText);
         return;
     }
@@ -1350,6 +1351,8 @@ function clearCache() {
     cacheDirty = true;
     saveCacheFile(true);
     rebuildRows();
+    // Starts looking the shows up again, once the panel is visible.
+    requestLibraryRebuild('cache cleared');
 }
 
 function describeLibraryDebug() {

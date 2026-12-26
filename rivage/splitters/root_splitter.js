@@ -35,6 +35,9 @@ const MINI_PREV_LOCK_WINDOW_SIZE_PROPERTY = 'RIVAGE.MiniPlayer.PrevLockWindowSiz
 // Separate from WasActive on purpose: that one arms a geometry restore, and arming
 // it for a policy the host refuses would resize a healthy window on every load.
 const MINI_POLICY_RESTORE_PENDING_PROPERTY = 'RIVAGE.MiniPlayer.PolicyRestorePending';
+const MINI_PREV_MAXIMIZED_PROPERTY = 'RIVAGE.MiniPlayer.PrevMaximized';
+const MINI_UNMAXIMIZE_POLL_MS = 50;
+const MINI_UNMAXIMIZE_POLLS = 40;
 const MINI_LOCK_WINDOW_COMMANDS = ['View/Lock Window Size', 'View/Lock window size'];
 // Long enough for the main window's own resize to finish before the policy is
 // re-asserted, short enough that the user never sees the intermediate state.
@@ -91,8 +94,11 @@ let preferredTopBarHeight = readSavedTopBarHeight();
 let lastSavedTopBarHeight = preferredTopBarHeight;
 let resizingModeEnabled = true;
 let draggingDivider = false;
+let dividerGrabOffset = 0;
+const MK_LBUTTON = 0x0001;
 let scriptActive = true;
 let miniModeActive = false;
+let miniUnmaximizeTimer = null;
 // A Mini Player transition changes the outer rectangle and which child owns the root
 // surface, so force one fresh Mica epoch once the replacement layout is committed.
 let miniBackdropRefreshPending = false;
@@ -544,10 +550,20 @@ function layoutMiniMode(width, height) {
     return complete;
 }
 
+function isMainWindowMaximized() {
+    const mainWindow = getMainWindow();
+    return !!(mainWindow && mainWindow.IsMaximized);
+}
+
+function maximizeMainWindow() {
+    try { getMainWindow().Maximize(); }
+    catch (e) { logDiagnostic('Mini Player: the main window could not be maximized again: ' + e); }
+}
+
 // No-ops if the layout has no panel captioned MINI PLAYER (see MINI_PLAYER_SETUP.md);
 // shrinking with nothing to show would leave a tiny empty window with no way back.
 function enterMiniMode() {
-    if (miniModeActive) return;
+    if (miniModeActive || miniUnmaximizeTimer !== null) return;
 
     const miniPanelCheck = acquirePanel(MINI_PANEL_CAPTION);
     if (!miniPanelCheck.ok || !miniPanelCheck.panel) {
@@ -556,6 +572,29 @@ function enterMiniMode() {
         return;
     }
 
+    if (!isMainWindowMaximized()) {
+        shrinkToMiniPlayer(false);
+        return;
+    }
+
+    // A maximized window cannot take the compact size, and Restore() is asynchronous.
+    let polls = 0;
+    const waitForNormalWindow = function () {
+        miniUnmaximizeTimer = null;
+        if (!isMainWindowMaximized()) {
+            shrinkToMiniPlayer(true);
+            if (!miniModeActive) maximizeMainWindow();
+        } else if (++polls > MINI_UNMAXIMIZE_POLLS) {
+            logDiagnostic('Mini Player: the maximized window did not return to its normal size; enter was cancelled.');
+        } else {
+            miniUnmaximizeTimer = window.SetTimeout(waitForNormalWindow, MINI_UNMAXIMIZE_POLL_MS);
+        }
+    };
+    getMainWindow().Restore();
+    waitForNormalWindow();
+}
+
+function shrinkToMiniPlayer(wasMaximized) {
     const normalRect = readCurrentWindowRect();
     if (!isUsableRect(normalRect)) {
         logDiagnostic('Mini Player: the current foobar2000 window rectangle is not usable; enter was cancelled.');
@@ -583,6 +622,7 @@ function enterMiniMode() {
         writeJsonProperty(MINI_NORMAL_RECT_PROPERTY, normalRect) &&
         writeProperty(MINI_PREV_ALWAYS_ON_TOP_PROPERTY, prevAlwaysOnTop) &&
         writeProperty(MINI_PREV_LOCK_WINDOW_SIZE_PROPERTY, prevLockWindowSize) &&
+        writeProperty(MINI_PREV_MAXIMIZED_PROPERTY, wasMaximized) &&
         writeProperty(MINI_WAS_ACTIVE_PROPERTY, true);
     if (!restoreStateSaved) {
         writeProperty(MINI_WAS_ACTIVE_PROPERTY, false);
@@ -659,6 +699,8 @@ function exitMiniMode() {
     writeProperty(MINI_WAS_ACTIVE_PROPERTY, !normalRectRestored);
     if (!normalRectRestored) {
         logDiagnostic('Mini Player: the normal window rectangle could not be restored; startup recovery remains armed.');
+    } else if (readBooleanProperty(MINI_PREV_MAXIMIZED_PROPERTY, false)) {
+        maximizeMainWindow();
     }
 
     MiniPlayerProtocol.broadcastState(false);
@@ -681,6 +723,8 @@ function recoverFromUncleanMiniExit() {
     writeProperty(MINI_WAS_ACTIVE_PROPERTY, !normalRectRestored);
     if (!normalRectRestored) {
         logDiagnostic('Mini Player: startup recovery could not restore the saved normal window rectangle; it will retry on the next script load.');
+    } else if (readBooleanProperty(MINI_PREV_MAXIMIZED_PROPERTY, false)) {
+        maximizeMainWindow();
     }
 }
 
@@ -1021,18 +1065,25 @@ function consumeButtonsMeasure(name, info) {
 function on_mouse_lbtn_down(x, y) {
     if (isOverDivider(y)) {
         draggingDivider = true;
+        dividerGrabOffset = y - getTopBarHeight();
         dividerHighlight.dragging(true);
     }
 }
 
-function on_mouse_move(x, y) {
+function on_mouse_move(x, y, mask) {
     if (!draggingDivider) {
         dividerHighlight.hover(isOverDivider(y));
         return;
     }
 
+    // JSplitter can lose the mouse-up when release occurs over a child panel.
+    if (typeof mask === 'number' && !(mask & MK_LBUTTON)) {
+        on_mouse_lbtn_up(x, y);
+        return;
+    }
+
     const nextTopBarHeight = RivageUI.clamp(
-        Math.round(y),
+        Math.round(y - dividerGrabOffset),
         getMinimumTopBarHeight(),
         getMaximumTopBarHeight()
     );

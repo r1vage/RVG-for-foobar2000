@@ -1571,7 +1571,7 @@ function set_scroll_delta(prevOffset) {
 function renamePlaylist() {
 	if (!p.playlistManager.inputbox.text || p.playlistManager.inputbox.text == "" || p.playlistManager.inputboxID == -1)
 		p.playlistManager.inputbox.text = p.playlistManager.playlists[p.playlistManager.inputboxID].name;
-	if (p.playlistManager.inputbox.text.length > 1 || (p.playlistManager.inputbox.text.length == 1 && (p.playlistManager.inputbox.text >= "a" && p.playlistManager.inputbox.text <= "z") || (p.playlistManager.inputbox.text >= "A" && p.playlistManager.inputbox.text <= "Z") || (p.playlistManager.inputbox.text >= "0" && p.playlistManager.inputbox.text <= "9"))) {
+	if (/\S/.test(p.playlistManager.inputbox.text)) {
 		p.playlistManager.playlists[p.playlistManager.inputboxID].name = p.playlistManager.inputbox.text;
 		plman.RenamePlaylist(p.playlistManager.playlists[p.playlistManager.inputboxID].idx, p.playlistManager.inputbox.text);
 		full_repaint();
@@ -3204,7 +3204,44 @@ if (!g_avoid_on_item_focus_change) {
 };
 };
 
-function on_metadb_changed() {
+// A tag edit can move tracks to another group. Keeps the scroll position and which groups are open.
+var g_regroup_timer = false;
+function regroup_after_tag_edit() {
+	g_regroup_timer = false;
+	var list = p.list, old = list.groups.slice(), offset = list.offset, j = 0;
+	list.init_groups(false);
+	if (!properties.autocollapse) {
+		for (var i = 0; i < list.groups.length; i++) {
+			while (j < old.length - 1 && old[j + 1].start <= list.groups[i].start)
+				j++;
+			list.groups[i].collapsed = !!old[j] && old[j].collapsed;
+			list.groups[i].totalPreviousRows = 0;
+		};
+		list.totalRows = list.getTotalRows();
+	};
+	list.offset = Math.max(0, Math.min(offset, list.totalRows - list.totalRowVisible));
+	list.setItems(false);
+	p.scrollbar.setCursor(list.totalRowVisible, list.totalRows, list.offset);
+	full_repaint();
+};
+
+function edit_touches_list(handles) {
+	// Looking up each track of a big edit costs more than regrouping.
+	if (handles.Count > 100)
+		return true;
+	for (var i = 0; i < handles.Count; i++)
+		if (p.list.handleList.Find(handles[i]) >= 0)
+			return true;
+	return false;
+};
+
+// fromhook: play counts, ratings and the like changed, not the tags.
+function on_metadb_changed(handles, fromhook) {
+if (handles && !fromhook && edit_touches_list(handles)) {
+	g_direct_search_values = [];
+	g_regroup_timer && window.ClearTimeout(g_regroup_timer);
+	g_regroup_timer = window.SetTimeout(regroup_after_tag_edit, 300);
+};
 if (g_metadb) {
 	g_path = tf_path.EvalWithMetadb(g_metadb);
 	g_track_type = TrackType(g_path);
@@ -4349,6 +4386,7 @@ function on_drag_over(action, x, y, mask) {
 };
 
 function on_drag_drop(action, x, y, mask) {
+	g_dragndrop_status = false;
 	if (y < p.list.y) {
 		action.Effect = 0;
 	} else if (cPlaylistManager.visible && p.playlistManager.isHoverObject(x, y)) {
@@ -4387,7 +4425,7 @@ function on_drag_drop(action, x, y, mask) {
 			plman.ClearPlaylistSelection(plman.ActivePlaylist);
 			plman.UndoBackup(plman.ActivePlaylist);
 			action.Playlist = plman.ActivePlaylist;
-			action.Base = g_dragndrop_bottom ? plman.PlaylistItemCount(plman.ActivePlaylist) : g_dragndrop_trackId;
+			action.Base = g_dragndrop_bottom || g_dragndrop_trackId < 0 ? plman.PlaylistItemCount(plman.ActivePlaylist) : g_dragndrop_trackId;
 			action.ToSelect = true;
 			action.Effect = 1;
 		}

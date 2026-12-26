@@ -713,7 +713,7 @@ function CompactSongInfo(owner) {
         return join_unique(this.meta_values(metadata, aliases), separator || ', ');
     };
 
-    this.make_query_action = function (field, values, label) {
+    this.make_query_action = function (field, values, label, operator) {
         var cleaned = [];
         var seen = {};
         var i;
@@ -735,7 +735,8 @@ function CompactSongInfo(owner) {
             type: 'autoplaylist',
             field: field,
             values: cleaned,
-            label: label
+            label: label,
+            operator: operator || 'IS'
         };
     };
 
@@ -1053,7 +1054,8 @@ function CompactSongInfo(owner) {
                         (values.length ? values : [date]) :
                         (original_values.length ? original_values : (original_date.length ? [original_date] : []))
                 ),
-                'Date'
+                'Date',
+                'HAS' // the tag may hold a full date, such as 1997-05-21
             )
         );
 
@@ -1128,7 +1130,7 @@ function CompactSongInfo(owner) {
         rows = [];
 
         path = get_value(location, ['File path']) || clean_text(this.owner.metadb.Path) || this.owner.tf('[%path%]');
-        this.add_row(rows, 'Full file path', path, path.length ? {type: 'open_path', path: path} : null);
+        this.add_row(rows, 'Full file path', path, path.length ? {type: 'open_path', path: String(this.owner.metadb.Path || path)} : null);
 
         this.add_row(
             rows,
@@ -1669,7 +1671,7 @@ function CompactSongInfo(owner) {
         if (!action || !action.values || !action.values.length) return;
 
         for (i = 0; i < action.values.length; i++) {
-            terms.push(action.field + ' IS ' + format_query_value(action.values[i]));
+            terms.push(action.field + ' ' + action.operator + ' ' + format_query_value(action.values[i]));
         }
 
         query = terms.length > 1 ? '(' + terms.join(' OR ') + ')' : terms[0];

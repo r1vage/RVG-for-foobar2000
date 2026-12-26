@@ -45,7 +45,7 @@ const TEXT_RENDERING_HINT_ANTIALIAS = 4;
 window.DefineScript(RivageUI.copy.popupTitle("Player"), {
     author: "RivaGe",
     version: "4.7.0",
-    options: { grab_focus: false }
+    features: { drag_n_drop: false, grab_focus: false }
 });
 
 // Narrow failure reporting. Most empty catches in this file guard host calls
@@ -2790,6 +2790,10 @@ function on_playback_pause() {
     try {
         if (!fb.IsPlaying || fb.IsPaused) stopSeekbarTickTimer();
     } catch (e) { }
+    requestVisibleRepaint();
+}
+
+function on_playlist_stop_after_current_changed() {
     requestVisibleRepaint();
 }
 

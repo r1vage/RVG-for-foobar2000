@@ -1196,6 +1196,25 @@ function on_playback_dynamic_info_track() {
     window.Repaint();
 }
 
+// Restarts the scrolling text only when it changed; play counts and ratings land here too.
+function refreshEditedText() {
+    if (!handle) return;
+    var previous = cache.text;
+    refreshCache();
+    if (cache.text === previous) return;
+    resetMarquee();
+    layoutBar();
+    window.Repaint();
+}
+
+function on_metadb_changed(handles) {
+    if (handle && handles && handles.Find(handle) >= 0) refreshEditedText();
+}
+
+function on_playback_edited() {
+    refreshEditedText();
+}
+
 function on_playback_stop(reason) {
     cancelScheduledArtRefresh(true);
     if (reason === PlaybackStopReason.starting_another) return;

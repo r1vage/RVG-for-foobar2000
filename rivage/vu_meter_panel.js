@@ -1089,11 +1089,17 @@ function formatDb(value, decimals) {
     return value > 0 ? '+' + text : text;
 }
 
-var CHANNEL_NAMES = ['L', 'R', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
+// In channel mask order: channels are stored from the lowest set bit up.
+var CHANNEL_NAMES = ['L', 'R', 'C', 'LFE', 'BL', 'BR', 'FCL', 'FCR', 'BC', 'SL', 'SR'];
 
 function channelName(index, count) {
     if (count === 1) return 'M';
-    return CHANNEL_NAMES[index] || String(index + 1);
+    var mask = vuMeter.channels.config;
+    var position = 0;
+    for (var bit = 0; bit < 32 && mask >>> bit; bit++) {
+        if (mask & (1 << bit) && position++ === index) return CHANNEL_NAMES[bit] || String(index + 1);
+    }
+    return mask ? String(index + 1) : CHANNEL_NAMES[index] || String(index + 1);
 }
 
 function buildMeterRenderCache() {

@@ -1208,8 +1208,8 @@ function on_metadb_changed() {
     window.Repaint(true);
 }
 
-function on_playback_dynamic_info_track(type) {
-    if (type === 0 && TrackContext.followsPlayback()) refreshForTrackSelectionChange();
+function on_playback_dynamic_info_track() {
+    if (TrackContext.followsPlayback()) refreshForTrackSelectionChange();
 }
 
 function on_playback_new_track(metadb) {
@@ -1260,6 +1260,7 @@ publishHeaderStyle(true);
 
 PlaybackStatsSource.onChange(function () {
     invalidateStats();
+    layout();
     clearHoverState();
     window.Repaint(true);
 });

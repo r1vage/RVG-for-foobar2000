@@ -195,6 +195,13 @@ oInputbox = function (w, h, default_text, empty_text, textcolor, backcolor, bord
 			cInputbox.cursor_state = true;
 		};
 		cInputbox.timer_cursor = window.SetInterval(function () {
+				// Enter and Esc close the box without telling it.
+				if (p.playlistManager.inputboxID < 0) {
+					window.ClearInterval(cInputbox.timer_cursor);
+					cInputbox.timer_cursor = false;
+					cInputbox.cursor_state = true;
+					return;
+				};
 				cInputbox.cursor_state = !cInputbox.cursor_state;
 				eval(g_parentObjectName + ".repaint()");
 			}, 500);

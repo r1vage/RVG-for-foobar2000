@@ -1234,7 +1234,8 @@ function isStatefulBuiltinId(id) {
         id === "toggle_status_bar" ||
         id === "toggle_stop_after_current" ||
         id === "toggle_stop_after_queue" ||
-        id === "toggle_lastfm_loved";
+        id === "toggle_lastfm_loved" ||
+        id === "toggle_hated";
 }
 
 function buttonHasBuiltinAction(button, id) {
@@ -2492,6 +2493,7 @@ function showLastfmToolsMenu(x, y) {
     var menu = window.CreatePopupMenu();
     var picked, loved;
     var canCheck = hasLovedTarget();
+    refreshButtonStateCache(true); // not kept current without a button that shows it
     menu.AppendMenuItem(MF_STRING, 1, PlaybackStatsSource.onlineName() + " account\u2026");
     menu.AppendMenuItem(MF_STRING, 2, "Import " + PlaybackStatsSource.onlineName() + " loved tracks");
     menu.AppendMenuItem(MF_STRING, 3, "Show loved tracks");
@@ -2735,7 +2737,7 @@ function executeAction(action, options) {
 
     if (action.type === ACTION_BUILTIN) {
         ok = executeBuiltin(action.builtin, options);
-        if (isStatefulBuiltinId(action.builtin) && action.builtin !== "toggle_lastfm_loved") refreshButtonStateSoon();
+        if (isStatefulBuiltinId(action.builtin) && action.builtin !== "toggle_lastfm_loved" && action.builtin !== "toggle_hated") refreshButtonStateSoon();
         return ok;
     }
     return false;

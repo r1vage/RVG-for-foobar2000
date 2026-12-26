@@ -47,6 +47,8 @@ const MIN_RIGHT_WIDTH = 200;
 
 let resizingModeEnabled = true;
 let draggingDivider = false;
+let dividerGrabOffset = 0;
+const MK_LBUTTON = 0x0001;
 
 const dividerHighlight = DividerHighlight.create({
     orientation: 'vertical',
@@ -241,18 +243,25 @@ function layoutPanels() {
 function on_mouse_lbtn_down(x, y) {
     if (isOverDivider(x)) {
         draggingDivider = true;
+        dividerGrabOffset = x - getDividerX();
         dividerHighlight.dragging(true);
     }
 }
 
-function on_mouse_move(x, y) {
+function on_mouse_move(x, y, mask) {
     if (!draggingDivider) {
         dividerHighlight.hover(isOverDivider(x));
         return;
     }
 
+    // JSplitter can lose the mouse-up when release occurs over a child panel.
+    if (typeof mask === 'number' && !(mask & MK_LBUTTON)) {
+        on_mouse_lbtn_up(x, y);
+        return;
+    }
+
     const nextLeftWidth = RivageUI.clamp(
-        Math.round(x),
+        Math.round(x - dividerGrabOffset),
         getMinimumLeftWidth(),
         getMaximumLeftWidth()
     );
