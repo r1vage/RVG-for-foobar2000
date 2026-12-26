@@ -13,6 +13,13 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 - **Playlist:** sorting by group can be undone, and importing settings no longer re-sorts the open playlist when its grouping stays the same.
 - **Playlist:** pressing Esc while dragging tracks onto another playlist now cancels it.
 - **Playlist:** Cut in the right-click menu no longer removes the tracks if they could not be copied.
+- **Playlist:** with "Write playback statistics to file tags" on, the play count went back to 1 from the second play on. It keeps counting now.
+- **Lyrics:** "Save lyrics now" could write the previous track's lyrics to a track that has none.
+- **Lyrics:** long lyrics already saved in a track's tags could be missed and replaced with ones from the internet.
+- **Lyrics:** lyrics for a longer or shorter version of the song, such as a live take, are no longer picked automatically.
+- **MusicBrainz tagger:** clicking a second release while the first was still loading could bring the first one back. The question before writing now also names the release.
+- **MusicBrainz tagger:** files without track numbers are matched in the right order (1, 2, 10 instead of 1, 10, 2).
+- **MusicBrainz tagger:** files whose tags cannot be read are left alone, so undo can no longer empty them.
 
 ## [1.2.0] - 2026-12-22
 

@@ -475,7 +475,8 @@ function find_meta(info, name) {
 }
 function read_tag_lyrics(handle) {
 	var info = null;
-	try { info = handle.GetFileInfo(); } catch (e) { info = null; }
+	// true: also the long tags foobar2000 leaves out, or saved lyrics look missing and get replaced.
+	try { info = handle.GetFileInfo(true); } catch (e) { info = null; }
 	if (!info) return null;
 	var syncedText = find_meta(info, opt_tag_field_synced);
 	var plainText = find_meta(info, opt_tag_field_plain);
@@ -538,7 +539,7 @@ function write_file_lyrics(handle, data) {
 	} catch (e) { report_failure('.lrc file write failed', e); return false; }
 }
 function save_lyrics(handle, data) {
-	if (!handle || !data || data.instrumental) return;
+	if (!handle || !data || data.instrumental || (!data.synced && !data.plain)) return;
 	if (opt_save_mode == SaveMode.File || opt_save_mode == SaveMode.Both) write_file_lyrics(handle, data);
 	if (opt_save_mode == SaveMode.Tag || opt_save_mode == SaveMode.Both) {
 		if (write_tag_lyrics(handle, data)) data.saved_to_tag = true;
@@ -660,6 +661,8 @@ function lrclib_item_to_data(item) {
 	};
 }
 function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); }
+// Seconds; a bigger difference is another edit or a live take.
+var LRCLIB_MAX_LENGTH_DIFFERENCE = 5;
 // Results get saved to disk, so only the same artist and title will do; another song is worse than none.
 function pick_best_lrclib_match(list, fields) {
 	if (!list || !list.length) return null;
@@ -669,6 +672,7 @@ function pick_best_lrclib_match(list, fields) {
 	for (var i = 0; i < list.length; i++) {
 		var it = list[i];
 		if (norm(it.artistName) != wantArtist || norm(it.trackName) != wantTitle) continue;
+		if (it.duration > 0 && fields.duration > 0 && Math.abs(it.duration - fields.duration) > LRCLIB_MAX_LENGTH_DIFFERENCE) continue;
 		if (it.syncedLyrics && !exactSynced) exactSynced = it;
 		if ((it.syncedLyrics || it.plainLyrics || it.instrumental) && !exactAny) exactAny = it;
 	}
@@ -982,6 +986,7 @@ function fetch_online(fields, token, cb) {
 	lrclib_get(fields, token, function (item) {
 		if (!request_is_current(token)) return;
 		var exact = item ? lrclib_item_to_data(item) : null;
+		if (exact && !exact.plain && !exact.instrumental) exact = null; // a record without any text
 		if (exact && (exact.synced || exact.instrumental)) { cb(exact); return; }
 
 		lrclib_search(fields, token, function (list) {
@@ -1055,6 +1060,7 @@ function load_lyrics_for_track(handle, forceOnline, forceSave) {
 		if (fileData && (fileData.synced || fileData.plain) && (!localData || (fileData.synced && !localData.synced))) localData = fileData;
 	}
 	if (localData) apply_data(localData);
+	else current_data = null; // or "Save lyrics now" would write the previous track's lyrics to this one
 	if (localData && localData.synced && !forceOnline) return;
 	if (localData && !forceOnline && upgrade_attempted[key]) return;
 

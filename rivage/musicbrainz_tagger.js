@@ -382,22 +382,23 @@ function commonValue(values) {
     return best;
 }
 
+// By number, so "2 - x" comes before "10 - x".
+function comparePaths(a, b) {
+    return a.path.localeCompare(b.path, undefined, { numeric: true }) || a.srcIndex - b.srcIndex;
+}
+
 // Ordered by disc/track then path so the pairing follows the album order the
 // files already claim, not the order they happen to sit in the playlist.
 function sortForPairing(order) {
     order.sort(function (a, b) {
         if (a.disc !== b.disc) return a.disc - b.disc;
         if (a.track !== b.track) return a.track - b.track;
-        if (a.path !== b.path) return a.path < b.path ? -1 : 1;
-        return a.srcIndex - b.srcIndex;
+        return comparePaths(a, b);
     });
     // A repeated disc + track (a multi-disc album without disc tags) would interleave
     // the discs, and the release lists them one after the other. Folders keep them apart.
     if (new Set(order.map(function (o) { return o.disc + ':' + o.track; })).size < order.length) {
-        order.sort(function (a, b) {
-            if (a.path !== b.path) return a.path < b.path ? -1 : 1;
-            return a.srcIndex - b.srcIndex;
-        });
+        order.sort(comparePaths);
     }
 }
 
@@ -570,7 +571,6 @@ function buildSearchQuery(terms) {
 function abortRequests() {
     generation++;
     requests.clear();
-    requests.unblock();
     busy = false;
 }
 
@@ -734,6 +734,8 @@ function storeRelease(mbid, release) {
 function chooseRelease(mbid) {
     if (!selection || !isUuid(mbid)) return;
 
+    // A release still loading from an earlier click must not replace this one.
+    abortRequests();
     const cached = cachedRelease(mbid);
     if (cached) {
         adoptRelease(cached);
@@ -910,7 +912,7 @@ function adoptRelease(release) {
     // The 1:1 pairing is positional, so an unequal count means every track-scope
     // value could land on the wrong file. Those fields are withheld entirely.
     const aligned = mbTracks.length === order.length && mbTracks.length > 0;
-    buildFields(release, aligned);
+    const unreadable = buildFields(release, aligned);
 
     view = 'review';
     scrollY = 0;
@@ -920,9 +922,15 @@ function adoptRelease(release) {
         ? 'Tick the fields to write, then press Write tags.'
         : 'Track counts differ (' + order.length + ' selected, ' + mbTracks.length +
         ' on this release). Only album-wide fields can be written.';
+    if (unreadable) {
+        statusIsError = true;
+        statusText += ' The tags of ' + plural(unreadable, 'file') + ' could not be read, so nothing is written there.';
+    }
     rebuildRows();
 }
 
+// Returns how many files could not be read. Those are never written: undo would have
+// nothing to put back.
 function buildFields(release, aligned) {
     const infos = [];
     for (let i = 0; i < pairs.length; i++) {
@@ -947,7 +955,7 @@ function buildFields(release, aligned) {
             const tagName = resolveTagName(info, def, pairs[i].path);
             const from = currentValues(info, tagName);
             const to = newValuesFor(def, release, pairs[i].mb).filter(Boolean).map(tidyPunctuation);
-            const willChange = !blocked && to.length > 0 && !sameValues(from, to);
+            const willChange = !!info && !blocked && to.length > 0 && !sameValues(from, to);
             if (!to.length) empty++;
             if (willChange) {
                 changed++;
@@ -978,6 +986,7 @@ function buildFields(release, aligned) {
             fields[fields.length - 1].sampleTo = displayValues(perTrack[0].to);
         }
     }
+    return infos.filter(function (info) { return !info; }).length;
 }
 
 // A setting that changes what would be written has to re-run the diff, or the
@@ -1048,7 +1057,10 @@ function performWrite() {
 
     const valueCount = pendingValueCount();
     const trackCount = pendingTrackCount();
+    const releaseText = [cleanSpaces(chosenRelease.title), joinCredit(chosenRelease['artist-credit']),
+        chosenRelease.date, chosenRelease.country].filter(Boolean).join(SEPARATOR);
     const message = 'Write ' + plural(valueCount, 'tag value') + ' to ' + plural(trackCount, 'file') + '?\n\n' +
+        'Release: ' + releaseText + '\n\n' +
         'This edits the files on disk. Undo is available from the right-click menu until this panel reloads.';
     let answer = MB_YES;
     try {
@@ -1075,7 +1087,9 @@ function performWrite() {
 
     undoState = { handles: selection.handles, payload: undoPayload, at: Date.now(), values: valueCount, tracks: trackCount };
     lastWriteSummary = plural(valueCount, 'value') + ' to ' + plural(trackCount, 'file') + ' at ' + debugDateTime(undoState.at);
-    statusText = 'Wrote ' + plural(valueCount, 'tag value') + ' to ' + plural(trackCount, 'file') + '.';
+    // foobar2000 writes in the background and does not report back.
+    statusText = 'Sent ' + plural(valueCount, 'tag value') + ' to ' + plural(trackCount, 'file') +
+        '. Locked or read-only files keep their old tags.';
     statusIsError = false;
     rebuildRows();
 }
@@ -1714,7 +1728,6 @@ function pasteMbid() {
         rebuildRows();
         return;
     }
-    abortRequests();
     chooseRelease(mbid);
 }
 
@@ -1823,10 +1836,7 @@ function on_mouse_rbtn_up(x, y) {
             promptCustomSearch();
             break;
         case CMD_LOAD_TAG_MBID:
-            if (selection && selection.tagMbid) {
-                abortRequests();
-                chooseRelease(selection.tagMbid);
-            }
+            if (selection && selection.tagMbid) chooseRelease(selection.tagMbid);
             break;
         case CMD_PASTE_MBID:
             pasteMbid();

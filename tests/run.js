@@ -41,7 +41,8 @@ test('[offset:] makes lyrics earlier when positive, later when negative', () => 
     assert.strictEqual(parseLrc('[00:10.00]x')[0].t, 10000);
 });
 
-const pick = loadFunctions('lyrics_panel.js', ['norm', 'pick_best_lrclib_match'], 'pick_best_lrclib_match');
+const pick = loadFunctions('lyrics_panel.js', ['norm', 'pick_best_lrclib_match'], 'pick_best_lrclib_match',
+    ['LRCLIB_MAX_LENGTH_DIFFERENCE'], [5]);
 const SYNCED = '[00:01.00]a';
 
 test('a different song is never picked for lyrics', () => {
@@ -60,6 +61,53 @@ test('case, punctuation and accents do not stop a match; synced wins', () => {
     const synced = { artistName: 'bjork', trackName: 'army of me', syncedLyrics: SYNCED };
     assert.strictEqual(pick([plain], { artist: 'Bjork', title: 'army  of me' }), plain);
     assert.strictEqual(pick([plain, synced], { artist: 'Bjork', title: 'Army of Me' }), synced);
+});
+
+test('lyrics for a recording of another length are not picked', () => {
+    const song = (duration) => ({ artistName: 'A', trackName: 'B', syncedLyrics: SYNCED, duration });
+    const want = { artist: 'A', title: 'B', duration: 200 };
+    const [live, right, unknown] = [song(260), song(203), song(undefined)];
+    assert.strictEqual(pick([live], want), null);
+    assert.strictEqual(pick([live, right], want), right);
+    assert.strictEqual(pick([unknown], want), unknown);
+    assert.strictEqual(pick([live], { artist: 'A', title: 'B', duration: 0 }), live, 'a stream has no length');
+});
+
+test('a track without lyrics does not keep the previous track\'s', () => {
+    const src = functionSource(read('lyrics_panel.js'), 'load_lyrics_for_track');
+    const current = new Function('found', `
+        let current_data = 'previous', current_handle_ref, current_handle_key, current_fields, current_track_key;
+        let search_overlay, search_links, search_scroll;
+        const request_token = 1, STATE = {}, opt_auto_fetch = false, upgrade_attempted = {};
+        const invalidate_online_requests = () => { }, track_fields = () => ({}), track_key = () => '', handle_key = () => '';
+        const read_tag_lyrics = () => found, read_file_lyrics = () => null, set_state = () => { };
+        const apply_data = (data) => { current_data = data; };
+        ` + src + '\nload_lyrics_for_track({}); return current_data;');
+    assert.strictEqual(current(null), null);
+    const own = { synced: true, plain: 'x' };
+    assert.strictEqual(current(own), own);
+});
+
+test('lyrics tags are read in full, and an answer without text is never saved', () => {
+    const asked = [];
+    loadFunctions('lyrics_panel.js', ['read_tag_lyrics'], 'read_tag_lyrics')({ GetFileInfo: (full) => { asked.push(full); return null; } });
+    assert.deepStrictEqual(asked, [true]);
+
+    let writes = 0;
+    const save = loadFunctions('lyrics_panel.js', ['save_lyrics'], 'save_lyrics',
+        ['opt_save_mode', 'SaveMode', 'write_file_lyrics', 'write_tag_lyrics'],
+        [3, { File: 1, Tag: 2, Both: 3 }, () => { writes++; }, () => { writes++; }]);
+    save({}, { synced: false, plain: '' });
+    assert.strictEqual(writes, 0);
+    save({}, { synced: false, plain: 'x' });
+    assert.strictEqual(writes, 2);
+
+    let answer;
+    loadFunctions('lyrics_panel.js', ['fetch_online'], 'fetch_online',
+        ['lrclib_get', 'lrclib_search', 'lrclib_item_to_data', 'pick_best_lrclib_match', 'request_is_current'],
+        [(f, t, cb) => cb({}), (f, t, cb) => cb([]), () => ({ synced: false, plain: '' }), () => null, () => true]
+    )({}, 1, (data) => { answer = data; });
+    assert.strictEqual(answer, null);
 });
 
 // Runs load_lyrics_for_track with local lyrics and an online answer; returns what it did.
@@ -112,12 +160,16 @@ test('big counts round into the next unit instead of showing 1000 of the smaller
 
 // ---- Tagger ----
 
-const sortForPairing = loadFunctions('musicbrainz_tagger.js', ['sortForPairing'], 'sortForPairing');
+const sortForPairing = loadFunctions('musicbrainz_tagger.js', ['comparePaths', 'sortForPairing'], 'sortForPairing');
 const selection = (rows) => rows.map((row, i) => ({ srcIndex: i, path: row[0], disc: row[1], track: row[2] }));
 const pairedPaths = (rows) => { const order = selection(rows); sortForPairing(order); return order.map((o) => o.path).join(' '); };
 
 test('a multi-disc album without disc tags stays disc by disc', () => {
     assert.strictEqual(pairedPaths([['2/02', 0, 2], ['1/01', 0, 1], ['2/01', 0, 1], ['1/02', 0, 2]]), '1/01 1/02 2/01 2/02');
+});
+
+test('files without track numbers pair in number order, not 1, 10, 2', () => {
+    assert.strictEqual(pairedPaths([['10-x', 0, 0], ['2-x', 0, 0], ['1-x', 0, 0]]), '1-x 2-x 10-x');
 });
 
 test('tagged tracks follow their disc and track numbers, not their paths', () => {
@@ -193,21 +245,59 @@ test('plain punctuation replaces typographic characters only when it is on', () 
 });
 
 test('the review compares and writes the plain text, so a file that has it is left alone', () => {
-    const run = (stored) => {
+    const run = (stored, info = {}) => {
         const field = { id: 'title', tag: 'TITLE', scope: 'track', def: true };
-        return new Function('stored', 'field', `
+        return new Function('stored', 'field', 'info', `
             const plainPunctuation = true, FIELD_DEFS = [field], pairs = [{ srcIndex: 0, mb: {} }];
-            const selection = { handles: [{ GetFileInfo: () => null }] };
+            const selection = { handles: [{ GetFileInfo: () => info }] };
             const resolveTagName = () => 'TITLE', currentValues = () => [stored], rawValues = currentValues;
             const newValuesFor = () => ['I\\u2019m\\u2026'], storedFieldEnabled = () => true;
             let fields;
             ` + ['tidyPunctuation', 'sameValues', 'displayValues', 'buildFields']
             .map((name) => functionSource(read('musicbrainz_tagger.js'), name)).join('\n') +
-            '\nbuildFields({}, true); return fields[0].perTrack[0];')(stored, field);
+            '\nconst unreadable = buildFields({}, true); return Object.assign({ unreadable }, fields[0].perTrack[0]);')(stored, field, info);
     };
     assert.strictEqual(run("I'm...").willChange, false);
     assert.strictEqual(run('I\u2019m\u2026').willChange, true);
     assert.deepStrictEqual(run('x').to, ["I'm..."]);
+    assert.strictEqual(run('x').unreadable, 0);
+    // A file whose tags cannot be read is never written, so undo cannot blank it.
+    assert.strictEqual(run('x', null).willChange, false);
+    assert.strictEqual(run('x', null).unreadable, 1);
+});
+
+// The tagger's own request flow against a host that answers when the test says so.
+function taggerReleases(cached) {
+    const adopted = [], sent = [];
+    const api = new Function('window', 'utils', 'cached', 'adopted', 'sent', read('shared/serial_request_queue.js') + `
+        let generation = 1, busy = false, statusText = '', statusIsError = false;
+        const selection = {}, MB_ROOT = '', INC_FULL = '';
+        const isUuid = () => true, cachedRelease = (id) => cached[id], storeRelease = () => { }, rebuildRows = () => { };
+        const adoptRelease = (release) => adopted.push(release.id);
+        const requests = SerialRequestQueue.create({ intervalMs: 0, timeoutMs: 1000, headers: () => '', isActive: () => true,
+            generation: () => generation, onFailure: () => { }, onSent: (context) => sent.push(context.mbid) });
+        ` + ['abortRequests', 'chooseRelease', 'handleReleaseResponse']
+        .map((name) => functionSource(read('musicbrainz_tagger.js'), name)).join('\n') + `
+        return { choose: chooseRelease, requests, answer(taskId, id) {
+            const context = requests.take(taskId);
+            if (context) handleReleaseResponse(context, { id });
+        } };`)({ SetTimeout: () => 1, ClearTimeout() { } }, { HTTPRequestAsync: () => sent.length }, cached, adopted, sent);
+    return Object.assign(api, { adopted, sent });
+}
+
+test('a release that loads late never replaces the one chosen after it', () => {
+    const tagger = taggerReleases({ B: { id: 'B' } });
+    tagger.choose('A');
+    tagger.choose('B');
+    tagger.answer(0, 'A');
+    assert.deepStrictEqual(tagger.adopted, ['B']);
+});
+
+test('choosing another release keeps waiting while MusicBrainz asks for a pause', () => {
+    const tagger = taggerReleases({});
+    tagger.requests.block(60000);
+    tagger.choose('A');
+    assert.deepStrictEqual(tagger.sent, []);
 });
 
 // ---- Web request ----
@@ -937,6 +1027,26 @@ test('playlist settings never remove a playlist, and re-sort only for a new grou
     assert.deepStrictEqual(set('layout.mediaLibraryPlaylist', false), []);
     assert.deepStrictEqual(set('grouping.groupBy', 0), []);
     assert.deepStrictEqual(set('grouping.groupBy', 1), [['undo', 1], ['sort tracks', 1, 'b', 1]]);
+});
+
+test('play counts written to tags keep counting, also from the old misnamed tag', () => {
+    const play = (tags) => {
+        const src = read('vendor/jsplaylist-mod/js/main.js');
+        // Just enough title formatting for the four patterns: the first field that has a value, else '?'.
+        const TitleFormat = (pattern) => ({ EvalWithMetadb: () => pattern.match(/%\w+%/g)
+            .map((name) => tags[name.slice(1, -1).toUpperCase()]).find(Boolean) || '?' });
+        const formats = src.match(/^var (first_played|play_counter|play_count) = .*$/gm).join('\n');
+        new Function('fb', 'FbMetadbHandleList', 'console', `var opt_stats = true, foo_playcount = false,
+            cStats = { waiting_for_writing: true, handle: {} };\n` + formats + '\n' +
+            functionSource(src, 'update_statistics') + '\nupdate_statistics();')({ TitleFormat }, function () {
+            this.UpdateFileInfoFromJSON = (json) => Object.assign(tags, JSON.parse(json));
+        }, { log() { } });
+        return String(tags.PLAY_COUNTER) + tags.PLAYCOUNTER + tags.PLAY_COUNT;
+    };
+    const tags = { PLAY_COUNT: '7' };
+    assert.deepStrictEqual([play(tags), play(tags)], ['8', '9']);
+    assert.strictEqual(play({ PLAYCOUNTER: '4' }), '5');
+    assert.strictEqual(play({}), '1');
 });
 
 test('Cut keeps the tracks when they could not be copied', () => {

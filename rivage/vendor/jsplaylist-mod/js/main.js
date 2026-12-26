@@ -112,7 +112,8 @@ var wsh_limit_stats;
 var tf_length_seconds = fb.TitleFormat("%length_seconds_fp%");
 var first_played = fb.TitleFormat("%first_played%");
 var last_played = fb.TitleFormat("%last_played%");
-var play_counter = fb.TitleFormat("%play_counter%");
+// PLAYCOUNTER: the name older versions wrote by mistake.
+var play_counter = fb.TitleFormat("$if2(%play_counter%,%playcounter%)");
 var play_count = fb.TitleFormat("%play_count%");
 cStats = {
 	handle: null,
@@ -1970,7 +1971,8 @@ function update_statistics() {
 
 		var obj = {
 			"LAST_PLAYED" : timestamp,
-			"PLAYCOUNTER" : new_playcounter,
+			"PLAY_COUNTER" : new_playcounter,
+			"PLAYCOUNTER" : "",
 			"PLAY_COUNT" : ""
 		};
 
