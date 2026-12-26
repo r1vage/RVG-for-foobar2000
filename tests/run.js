@@ -887,6 +887,92 @@ test('Custom Buttons: every design setting is saved under the name it is read fr
     for (const name of names) assert(src.includes('readProperty("' + name + '"'), name);
 });
 
+// ---- Speed ----
+
+test('the artwork background is built once and smaller repaints draw from it', () => {
+    let built = 0;
+    const image = { GetGraphics: () => ({}), ReleaseGraphics() { } };
+    const slice = loadFunctions('shared/mica_backdrop.js', ['sliceCacheKey', 'rectContains', 'releaseSlice', 'ensureSlice'], 'ensureSlice',
+        ['currentDrawMode', 'SLICE_CACHE_MAX_PIXELS', 'noiseSliceAlpha', 'createBitmap', 'drawCover', 'disposeBitmap', 'reportFailure',
+            'sliceImage', 'sliceKey', 'sliceArea'],
+        [() => 0, 1e6, () => 0, () => { built++; return image; }, () => true, () => { }, (what, e) => { throw e; }, null, '', null]);
+    const at = (y, height, x = 0) => slice(image, 'art.jpg', { x, y: 0, rootWidth: 500, rootHeight: 500 }, 0, y, 300, height, {});
+    at(0, 200); at(0, 1); at(150, 20); at(0, 200);
+    assert.strictEqual(built, 1);
+    at(150, 60);
+    assert.strictEqual(built, 2, 'a part that is not covered');
+    at(150, 60, 10);
+    assert.strictEqual(built, 3, 'the panel moved');
+});
+
+test('Playlist: a small repaint reaches the playlist as a small repaint', () => {
+    const src = read('playlist_panel.js');
+    const painted = [];
+    const wrapped = new Function('on_paint', 'RivageBackdrop', 'window', 'RGB',
+        src.slice(src.lastIndexOf("if (typeof on_paint === 'function')")) + '\nreturn on_paint;')(
+        (gr, ...area) => painted.push(area), { paint: () => painted.push('top row') }, { Width: 300 }, () => 0);
+    wrapped({}, 0, 40, 300, 20);
+    wrapped({}, 0, 0, 300, 200);
+    assert.deepStrictEqual(painted, [[0, 40, 300, 20], [0, 0, 300, 200], 'top row']);
+});
+
+test('Playlist: covers survive a playlist change unless their size changes', () => {
+    const context = playlistContext();
+    const kept = vm.runInContext(`
+        properties.showgroupheaders = true; image_cache = function () { }; g_image_cache = new image_cache();
+        fb.TitleFormat = function () { }; cover = {};
+        plman.GetPlaylistFocusItemIndex = function () { return 0; };
+        plman.GetPlaylistItems = function () { return { Count: 0 }; };
+        var preset = { tf: '', collapsedHeight: 2, expandedHeight: 3 };
+        var list = { groupby: [preset] }, update = new oList('l', 1).updateGroupByPattern;
+        update.call(list, 0);
+        var first = g_image_cache, same, resized;
+        update.call(list, 0); same = g_image_cache === first;
+        preset.expandedHeight = 5; update.call(list, 0); resized = g_image_cache === first;
+        [same, resized].join();`, context);
+    assert.strictEqual(kept, 'true,false');
+});
+
+test('Live shows: "Refresh everything" goes on where it was after a library change', () => {
+    const asked = [];
+    let now = 1000;
+    const saved = { a: { savedAt: 900 }, b: { savedAt: 900 } };
+    const sweep = new Function('Date', 'saved', 'asked', `
+        let sweepForceFrom = 0, sweepRun = null, generation = 0, scriptActive = true, libraryReady = true, consecutiveTransientErrors = 0;
+        let statusText, statusIsError;
+        const requests = { clear() { }, unblock() { } }, window = { Repaint() { } };
+        const loadCacheFile = () => { }, pruneCacheToLibrary = loadCacheFile, rebuildRows = loadCacheFile, updateSweepStatus = loadCacheFile;
+        const saveCacheFile = loadCacheFile, sourceCredential = () => 'k', eligibleArtists = () => [{ key: 'a' }, { key: 'b' }];
+        const cacheEntry = (key) => saved[key], entryFresh = (entry) => !!entry, requestArtist = (artist) => asked.push(artist.key);
+        ${['startSweep', 'advanceSweep', 'finishSweep'].map((n) => functionSource(read('live_shows_panel.js'), n)).join('\n')}
+        return { start: startSweep, next: advanceSweep };`)({ now: () => now }, saved, asked);
+    sweep.start(true);
+    saved.a.savedAt = now = 1100;
+    sweep.start(false);
+    assert.deepStrictEqual(asked, ['a', 'b']);
+    saved.b.savedAt = 1200;
+    sweep.next();
+    sweep.start(false);
+    assert.deepStrictEqual(asked, ['a', 'b'], 'nothing is left to fetch');
+});
+
+test('Rewind and Rediscover keep a limited number of covers', () => {
+    const covers = new Map();
+    const store = loadFunctions('listening_rewind_panel.js', ['storeCover'], 'storeCover', ['coverCache', 'COVER_CACHE_MAX'], [covers, 2]);
+    const pending = new Map(), covers2 = new Map();
+    const done = loadFunctions('rediscover_panel.js', ['on_get_album_art_done'], 'on_get_album_art_done',
+        ['handleKey', 'coverPending', 'makeThumb', 'coverCache', 'COVER_CACHE_MAX', 'window'], [(h) => h, pending, (i) => i, covers2, 2, {}]);
+    for (const key of ['a', 'b', 'c']) {
+        covers.set(key, undefined); // loading
+        store(key, key);
+        covers2.set(key, undefined);
+        pending.set(key, [key]);
+        done(key, 0, key);
+    }
+    assert.deepStrictEqual([...covers.keys()], ['b', 'c']);
+    assert.deepStrictEqual([...covers2.keys()], ['b', 'c']);
+});
+
 // Accepts any call or property, for the parts of a panel a test does not look at.
 const anything = () => new Proxy(function () { }, {
     get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()

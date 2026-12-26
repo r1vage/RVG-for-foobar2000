@@ -162,6 +162,13 @@ function buildIndex() {
     const albumMap = new Map();
     const tracks = new Array(count);
     const byRaw = new Map();
+    // Artists and albums repeat across tracks; each name is folded once.
+    const folded = new Map();
+    const foldOnce = function (text) {
+        let s = folded.get(text);
+        if (s === undefined) folded.set(text, s = fold(text));
+        return s;
+    };
 
     for (let i = 0; i < count; i++) {
         const f = String(rows[i]).split('\u001f');
@@ -171,11 +178,11 @@ function buildIndex() {
         const trackArtist = f[4] || albumArtist;
         const seconds = Number(f[5]) || 0;
 
-        tracks[i] = { kind: 'track', i: i, title: title, fold: fold(title), artist: trackArtist,
+        tracks[i] = { kind: 'track', i: i, title: title, fold: fold(title), artist: trackArtist, artistFold: foldOnce(trackArtist),
             album: album, seconds: seconds, albumKey: '' };
 
         if (albumArtist) {
-            const ak = fold(albumArtist);
+            const ak = foldOnce(albumArtist);
             let a = artistMap.get(ak);
             if (!a) {
                 a = { kind: 'artist', key: ak, title: albumArtist, fold: ak, items: [], albums: 0 };
@@ -184,13 +191,13 @@ function buildIndex() {
             a.items.push(i);
         }
         if (album) {
-            const bk = fold(albumArtist) + '\u0001' + fold(album);
+            const bk = foldOnce(albumArtist) + '\u0001' + foldOnce(album);
             let b = albumMap.get(bk);
             if (!b) {
-                b = { kind: 'album', key: bk, title: album, fold: fold(album), artist: albumArtist,
+                b = { kind: 'album', key: bk, title: album, fold: foldOnce(album), artist: albumArtist, artistFold: foldOnce(albumArtist),
                     year: f[2] || '', items: [], seconds: 0 };
                 albumMap.set(bk, b);
-                const owner = artistMap.get(fold(albumArtist));
+                const owner = artistMap.get(foldOnce(albumArtist));
                 if (owner) owner.albums++;
             }
             b.items.push(i);
@@ -450,7 +457,7 @@ function search(rawQuery, scope) {
             let s = scoreText(b.fold, q, words);
             // "radiohead kid" - artist words plus album words
             if (!s && words.length > 1) {
-                const both = fold(b.artist) + ' ' + b.fold;
+                const both = b.artistFold + ' ' + b.fold;
                 s = scoreText(both, q, words) ? 250 : 0;
             }
             if (s) top.add(b, s);
@@ -469,7 +476,7 @@ function search(rawQuery, scope) {
             }
             let s = scoreText(t.fold, q, words);
             if (!s && words.length > 1) {
-                const both = t.fold + ' ' + fold(t.artist);
+                const both = t.fold + ' ' + t.artistFold;
                 s = scoreText(both, q, words) ? 220 : 0;
             }
             if (s) top.add(t, s);

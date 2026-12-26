@@ -341,9 +341,9 @@ function on_get_album_art_done(handle, artId, image) {
     coverPending.delete(rk);
     var thumb = image ? makeThumb(image) : null;
     for (var i = 0; i < keys.length; i++) {
-        if (!coverCache.has(keys[i]) && coverCache.size >= COVER_CACHE_MAX) {
-            coverCache.delete(coverCache.keys().next().value);
-        }
+        // Last in line, so the oldest finished cover goes first.
+        coverCache.delete(keys[i]);
+        if (coverCache.size >= COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value);
         coverCache.set(keys[i], thumb);
     }
     if (window.IsVisible) window.RepaintRect(layout.viewport.x, layout.viewport.y, layout.viewport.w, layout.viewport.h);
@@ -773,12 +773,19 @@ function on_metadb_changed(handleList) {
     if (hit && Date.now() - lastScanAt >= RESCAN_MIN_MS) requestScan(true);
 }
 
+// foobar2000 reports a big change in many small parts; wait for the last one.
+var libraryTimer = 0;
 function on_library_items_added() {
-    if (data) requestScan(true);
+    if (!data) return;
+    if (libraryTimer) window.ClearTimeout(libraryTimer);
+    libraryTimer = window.SetTimeout(function () {
+        libraryTimer = 0;
+        requestScan(true);
+    }, 900);
 }
 
 function on_library_items_removed() {
-    if (data) requestScan(true);
+    on_library_items_added();
 }
 
 function on_size(width, height) {

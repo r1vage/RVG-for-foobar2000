@@ -600,9 +600,9 @@ function makeThumb(image, round, size) {
 }
 
 function storeCover(key, thumb) {
-    if (!coverCache.has(key) && coverCache.size >= COVER_CACHE_MAX) {
-        coverCache.delete(coverCache.keys().next().value);
-    }
+    // The key is there already while loading; put it last, so the oldest cover goes first.
+    coverCache.delete(key);
+    if (coverCache.size >= COVER_CACHE_MAX) coverCache.delete(coverCache.keys().next().value);
     coverCache.set(key, thumb);
 }
 

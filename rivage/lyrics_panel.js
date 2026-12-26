@@ -1875,21 +1875,9 @@ function on_item_focus_change() { if (TrackContext.followsSelection()) schedule_
 function on_playlist_switch() { on_item_focus_change(); }
 function on_playlist_items_selection_change() { on_item_focus_change(); }
 function on_playback_dynamic_info_track() { if (TrackContext.followsPlayback()) schedule_refresh(true); }
-function handle_list_contains_key(handleList, key) {
-	if (!handleList || !key) return false;
-	if (handle_key(handleList) == key) return true;
-	var count = 0;
-	try { count = Number(handleList.Count) || 0; } catch (e) {}
-	for (var i = 0; i < count; i++) {
-		var handle = null;
-		try { handle = handleList[i]; } catch (e2) {}
-		if (!handle) { try { handle = handleList.Item(i); } catch (e3) {} }
-		if (handle && handle_key(handle) == key) return true;
-	}
-	return false;
-}
 function on_metadb_changed(handleList) {
-	if (handle_list_contains_key(handleList, current_handle_key)) schedule_refresh(true);
+	if (!current_handle_ref || !handleList) return;
+	if (handleList.Find(current_handle_ref) >= 0) schedule_refresh(true);
 }
 function on_playback_time(time) {
 	if (!displayed_source_uses_playback()) return;

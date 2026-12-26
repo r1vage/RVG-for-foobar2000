@@ -227,7 +227,6 @@ function same_metadb(first, second) {
 
 function changed_handles_include_metadb(handles, metadb) {
     var count;
-    var i;
 
     if (!handles || !metadb) return true;
 
@@ -241,15 +240,11 @@ function changed_handles_include_metadb(handles, metadb) {
     // updates to unrelated library items so they cannot disturb this panel.
     if (!isFinite(count) || count <= 0) return true;
 
-    for (i = 0; i < count; i++) {
-        try {
-            if (same_metadb(handles[i], metadb)) return true;
-        } catch (e2) {
-            return true;
-        }
+    try {
+        return handles.Find(metadb) >= 0;
+    } catch (e2) {
+        return true;
     }
-
-    return false;
 }
 
 function get_section(object, wanted_name) {

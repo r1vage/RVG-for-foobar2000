@@ -36,6 +36,11 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 - **ListenBrainz:** when MusicBrainz is busy, RVG waits and tries again, and the other panels wait too.
 - **Discography:** the previous artist's albums no longer stay on screen while a new artist is looked up, and a match by similar name is no longer remembered for good.
 - **Album art:** when showing the selected track, stopping playback no longer leaves the wrong cover.
+- **Playlist:** faster while music plays, while scrolling and with very large playlists, most of all with the blurred artwork background. Covers are no longer loaded again each time you switch playlists or add tracks.
+- **Live shows and Rediscover:** adding many files to the library no longer makes them start over again and again. "Refresh everything" in Live shows now carries on after a library change.
+- **Rewind and Rediscover:** covers no longer use more and more memory as you scroll.
+- **Quick switcher:** searching for several words is faster in large libraries.
+- Changing the tags of many files at once no longer slows down Track info and Lyrics.
 - Cancelling a colour picker no longer switches the accent or a button to a custom colour.
 
 ## [1.2.0] - 2026-12-22

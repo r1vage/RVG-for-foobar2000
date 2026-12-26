@@ -2164,7 +2164,7 @@ function on_size() {
 	resize_panels();
 
 	// set wallpaper
-	if (fb.IsPlaying) {
+	if (properties.showwallpaper && fb.IsPlaying) {
 		p.wallpaperImg = setWallpaperImg(properties.wallpaperpath, fb.GetNowPlaying());
 	} else {
 		p.wallpaperImg = null;
@@ -2204,6 +2204,8 @@ function on_size() {
 // now-playing row) skips the rows and bars outside it; older builds pass none.
 function on_paint(gr, x, y, width, height) {
 	var area = RivageUI.paintArea(x, y, width, height, ww, wh);
+	// Gliding rows need the list's own clip, or they show through the header above it.
+	if (area && smooth_scroll.active && area.y < p.list.y) area = null;
 	if (!area) {
 		if (!SMOOTH_SCROLL_TRACE || !smooth_scroll.active)
 			return paint_panel(gr, null);

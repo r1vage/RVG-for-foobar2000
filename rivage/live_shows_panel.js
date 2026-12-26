@@ -165,7 +165,8 @@ let initTimer = 0;
 let initialLoadPending = true;
 
 let sweepRun = null;
-let sweepForce = false;
+let sweepForceFrom = 0; // "Refresh everything": reuse only shows fetched after this
+let libraryTimer = 0;
 const requests = SerialRequestQueue.create({
     intervalMs: SOURCE.intervalMs,
     timeoutMs: REQUEST_TIMEOUT_MS,
@@ -806,7 +807,8 @@ function startSweep(force) {
     requests.clear();
     requests.unblock();
     consecutiveTransientErrors = 0;
-    sweepForce = !!force;
+    // A library change restarts the sweep; a running "Refresh everything" then goes on.
+    if (force) sweepForceFrom = Date.now();
 
     loadCacheFile();
     pruneCacheToLibrary();
@@ -838,6 +840,7 @@ function startSweep(force) {
 function abortSweep() {
     generation++;
     sweepRun = null;
+    sweepForceFrom = 0;
     requests.clear();
     saveCacheFile(true);
 }
@@ -852,7 +855,8 @@ function advanceSweep() {
             return;
         }
         const artist = sweepRun.artists[sweepRun.index];
-        if (!sweepForce && entryFresh(cacheEntry(artist.key))) {
+        const entry = cacheEntry(artist.key);
+        if (entryFresh(entry) && Number(entry.savedAt) >= sweepForceFrom) {
             sweepRun.reused++;
             continue;
         }
@@ -900,7 +904,7 @@ function updateSweepStatus() {
 function finishSweep() {
     const run = sweepRun;
     sweepRun = null;
-    sweepForce = false;
+    sweepForceFrom = 0;
     saveCacheFile(true);
     if (run && run.failed) {
         setNetworkDebug('completed', 'sweep', run.failed + ' artist(s) could not be read.', 0);
@@ -1529,16 +1533,25 @@ function on_font_changed() {
     window.Repaint();
 }
 
+// foobar2000 reports a big change in many small parts; wait for the last one.
+function scheduleLibraryRebuild(reason) {
+    clearTimer(libraryTimer);
+    libraryTimer = window.SetTimeout(function () {
+        libraryTimer = 0;
+        if (scriptActive) requestLibraryRebuild(reason);
+    }, 900);
+}
+
 function on_library_items_added() {
-    requestLibraryRebuild('added');
+    scheduleLibraryRebuild('added');
 }
 
 function on_library_items_changed() {
-    requestLibraryRebuild('changed');
+    scheduleLibraryRebuild('changed');
 }
 
 function on_library_items_removed() {
-    requestLibraryRebuild('removed');
+    scheduleLibraryRebuild('removed');
 }
 
 function runInitialContentLoad() {
@@ -1554,6 +1567,8 @@ function on_script_unload() {
     generation++;
     clearTimer(initTimer);
     initTimer = 0;
+    clearTimer(libraryTimer);
+    libraryTimer = 0;
     requests.clear();
     sweepRun = null;
     saveCacheFile(true);

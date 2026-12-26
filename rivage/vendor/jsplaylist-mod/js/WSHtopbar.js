@@ -22,13 +22,7 @@ oTopBar = function () {
 	};
 
 	this.calc_playlist_duration = function () {
-		var s = 0;
-		if (p.list) {
-			for (var i = 0; i < p.list.count; i++) {
-				s += p.list.handleList[i].Length;
-			};
-		};
-		return s;
+		return p.list ? p.list.handleList.CalcTotalDuration() : 0;
 	};
 
 	this.setDatas = function () {

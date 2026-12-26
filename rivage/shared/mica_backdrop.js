@@ -190,8 +190,7 @@ if (typeof RivageBackdrop === 'undefined') {
         // cache is where the acrylic grain is baked, so both renderers match exactly.
         var sliceImage = null;
         var sliceKey = '';
-        var sliceWidth = 0;
-        var sliceHeight = 0;
+        var sliceArea = null; // the panel rectangle sliceImage covers
         // Last rectangle a settled paint asked for, so the commit-time rebuild knows
         // what to build without waiting for a paint to tell it.
         var sliceRect = null;
@@ -201,14 +200,17 @@ if (typeof RivageBackdrop === 'undefined') {
             disposeBitmap(sliceImage);
             sliceImage = null;
             sliceKey = '';
-            sliceWidth = 0;
-            sliceHeight = 0;
+            sliceArea = null;
         }
 
-        function sliceCacheKey(drawMode, path, frame, x, y, width, height, noiseAlpha) {
+        function sliceCacheKey(drawMode, path, frame, noiseAlpha) {
             return drawMode + '|' + path + '|' + frame.x + ',' + frame.y + '|' +
-                frame.rootWidth + 'x' + frame.rootHeight + '|' +
-                x + ',' + y + '|' + width + 'x' + height + '|n' + noiseAlpha;
+                frame.rootWidth + 'x' + frame.rootHeight + '|n' + noiseAlpha;
+        }
+
+        function rectContains(outer, x, y, width, height) {
+            return !!outer && x >= outer.x && y >= outer.y &&
+                x + width <= outer.x + outer.width && y + height <= outer.y + outer.height;
         }
 
         // Acrylic grain, baked into the cached slice at 1:1 so it costs nothing per
@@ -355,8 +357,9 @@ if (typeof RivageBackdrop === 'undefined') {
             if (width <= 0 || height <= 0 || width * height > SLICE_CACHE_MAX_PIXELS) return null;
 
             var noiseAlpha = noiseSliceAlpha(descriptor);
-            var key = sliceCacheKey(drawMode, path, frame, x, y, width, height, noiseAlpha);
-            if (sliceImage && sliceKey === key) return sliceImage;
+            var key = sliceCacheKey(drawMode, path, frame, noiseAlpha);
+            // A smaller part of what is cached is drawn from it, not built again.
+            if (sliceImage && sliceKey === key && rectContains(sliceArea, x, y, width, height)) return sliceImage;
 
             var surface = null;
             var graphics = null;
@@ -389,8 +392,7 @@ if (typeof RivageBackdrop === 'undefined') {
             releaseSlice();
             sliceImage = surface;
             sliceKey = key;
-            sliceWidth = width;
-            sliceHeight = height;
+            sliceArea = { x: x, y: y, width: width, height: height };
             return sliceImage;
         }
 
@@ -1692,9 +1694,9 @@ if (typeof RivageBackdrop === 'undefined') {
             var frame = frameForPaint();
             if (!frame || frame.rootWidth <= 0 || frame.rootHeight <= 0) return false;
 
-            // Record the rectangle every Mica paint asks for, so the commit-time
+            // Record the largest rectangle Mica paints ask for, so the commit-time
             // slice rebuild knows what to build without waiting for a paint first.
-            sliceRect = { x: x, y: y, width: width, height: height };
+            if (!rectContains(sliceRect, x, y, width, height)) sliceRect = { x: x, y: y, width: width, height: height };
 
             var mappedOptions = {};
             for (var key in options) {
@@ -1717,9 +1719,12 @@ if (typeof RivageBackdrop === 'undefined') {
             if (loadedImage && loadedPath === descriptor.path && loadedDrawMode === drawMode) {
                 var cached = ensureSlice(loadedImage, descriptor.path, frame, x, y, width, height, descriptor);
                 if (cached) {
+                    sliceRect = sliceArea;
                     try {
-                        gr.DrawImage(cached, x, y, sliceWidth, sliceHeight,
-                            0, 0, sliceWidth, sliceHeight, 0, 255);
+                        var blitWidth = Math.ceil(width);
+                        var blitHeight = Math.ceil(height);
+                        gr.DrawImage(cached, x, y, blitWidth, blitHeight,
+                            x - sliceArea.x, y - sliceArea.y, blitWidth, blitHeight, 0, 255);
                         painted = true;
                     } catch (eSlice) {
                         reportFailure('the cached Mica slice could not be blitted', eSlice);

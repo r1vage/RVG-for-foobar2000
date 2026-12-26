@@ -814,9 +814,9 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 
 			// highlight group that contains a selected track
 			var now_playing_found = false;
-			if (this.obj) {
+			if (this.obj && this.obj.collapsed) {
 				for (var k = 0; k < this.obj.count; k++) {
-					if (plman.IsPlaylistItemSelected(p.list.playlist, this.obj.start + k) && this.obj.collapsed) {
+					if (plman.IsPlaylistItemSelected(p.list.playlist, this.obj.start + k)) {
 						if (gh_style == 1) {
 							gr.SetSmoothingMode(2);
 							gr.FillRoundRect(gh_card_x, gh_card_y, gh_card_w, gh_card_h, gh_radius, gh_radius,
@@ -831,7 +831,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						// highlight the now playing group header
 						if (fb.IsPlaying) {
 							if (p.list.nowplaying && p.list.nowplaying.PlaylistIndex == this.playlist) {
-								if (!now_playing_found && p.list.nowplaying.PlaylistItemIndex >= this.obj.start && p.list.nowplaying.PlaylistItemIndex < this.obj.start + this.obj.count && this.obj.collapsed) {
+								if (!now_playing_found && p.list.nowplaying.PlaylistItemIndex >= this.obj.start && p.list.nowplaying.PlaylistItemIndex < this.obj.start + this.obj.count) {
 									if (gh_style == 1) {
 										gr.SetSmoothingMode(2);
 										gr.FillRoundRect(gh_card_x, gh_card_y, gh_card_w, gh_card_h, gh_radius, gh_radius,
@@ -1805,11 +1805,12 @@ oList = function (object_name, playlist) {
 			properties.autocollapse = false;
 		};
 		properties.collapseGroupsByDefault = (this.groupby[m].collapseGroupsByDefault == "1" ? true : false);
+		var old_max_w = cover.max_w;
 		// update max_w et max_h for cover loading and repaint in cache image handle functions
 		cover.max_w = cGroup.default_collapsed_height > cGroup.default_expanded_height ? cGroup.default_collapsed_height * cTrack.height : cGroup.default_expanded_height * cTrack.height;
 		cover.max_h = cGroup.default_collapsed_height > cGroup.default_expanded_height ? cGroup.default_collapsed_height * cTrack.height : cGroup.default_expanded_height * cTrack.height;
-		// refresh playlist
-		g_image_cache = new image_cache;
+		// This runs on every playlist change; covers of the same size stay valid.
+		if (cover.max_w != old_max_w) g_image_cache = new image_cache;
 	};
 
 	this.init_groups = function (iscollapsed) {

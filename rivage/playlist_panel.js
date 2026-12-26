@@ -167,8 +167,9 @@ SharedThemeProtocol.request();
 // Cover the bundled script's stray 1 px top-edge separator after its paint pass.
 if (typeof on_paint === 'function') {
 	var rivage_playlist_on_paint = on_paint;
-	on_paint = function (gr) {
-		rivage_playlist_on_paint(gr);
+	on_paint = function (gr, x, y, w, h) {
+		rivage_playlist_on_paint(gr, x, y, w, h);
+		if (y > 0) return; // the repainted part does not reach that row
 
 		var width = (typeof ww !== 'undefined') ? ww : window.Width;
 		var topColour = (typeof g_color_normal_bg !== 'undefined') ? g_color_normal_bg : RGB(0, 0, 0);
