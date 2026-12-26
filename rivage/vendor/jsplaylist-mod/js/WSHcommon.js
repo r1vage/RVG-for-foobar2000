@@ -347,7 +347,7 @@ button = function (normal, hover, down) {
 			case ButtonStates.normal:
 			case ButtonStates.hover:
 				this.state = this.ishover ? ButtonStates.down : ButtonStates.normal;
-				this.isdown = true;
+				this.isdown = this.ishover;
 				break;
 			};
 			break;
@@ -373,6 +373,11 @@ button = function (normal, hover, down) {
 		if (this.state != this.old)
 			this.repaint();
 		return this.state;
+	};
+	// Mouse-up: true only if the press began on this button too.
+	this.clicked = function (x, y) {
+		var pressed = this.isdown;
+		return this.checkstate("up", x, y) == ButtonStates.hover && pressed;
 	};
 };
 

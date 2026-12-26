@@ -459,7 +459,7 @@ oPlaylistManager = function (obj_name) {
 			} else {
 				// right side: the item count, or the remove button on the hovered row
 				var tail = right;
-				if (is_hover && !is_medialib && !dragndrop.moved && this.inputboxID < 0) {
+				if (is_hover && !is_medialib && !dragndrop.moved && !cPlaylistManager.drag_moved && this.inputboxID < 0) {
 					var bt = pl.bt_remove;
 					bt.draw(gr, right - bt.w + zoom(4, g_dpi), cy + Math.floor((ch - bt.h) / 2), 255);
 					tail = right - bt.w;
@@ -641,12 +641,12 @@ oPlaylistManager = function (obj_name) {
 						};
 					};
 				} else {
-					if (this.sortAz_button.checkstate(event, x, y) == ButtonStates.hover) {
+					if (this.sortAz_button.clicked(x, y)) {
 						plman.SortPlaylistsByName(1);
 						this.refresh("", false, false, false);
 						full_repaint();
 					};
-					if (this.sortZa_button.checkstate(event, x, y) == ButtonStates.hover) {
+					if (this.sortZa_button.clicked(x, y)) {
 						plman.SortPlaylistsByName(-1);
 						this.refresh("", false, false, false);
 						full_repaint();
@@ -654,8 +654,8 @@ oPlaylistManager = function (obj_name) {
 						// check remove button
 						var deb = (cPlaylistManager.mediaLibraryPlaylist ? 1 : 0);
 						for (var pl = deb; pl < this.playlists.length; pl++) {
-							if (this.playlists[pl].bt_remove.checkstate(event, x, y) == ButtonStates.hover) {
-								plman.RemovePlaylistSwitch(pl);
+							if (this.playlists[pl].bt_remove.clicked(x, y)) {
+								plman.RemovePlaylistSwitch(this.playlists[pl].idx);
 								if (this.offset > 0 && this.offset >= this.playlists.length - Math.floor((this.h - (cPlaylistManager.showStatusBar ? cPlaylistManager.statusBarHeight : 0)) / cPlaylistManager.rowHeight)) {
 									this.offset--;
 									this.refresh("", false, false, false);

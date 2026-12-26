@@ -786,6 +786,176 @@ test('the main tabs resize a visible third-party panel by a pixel and back, so i
     assert.strictEqual(refresh(), false, 'once per change');
 });
 
+// ---- Playlist ----
+
+// The real playlist scripts on fakes. Track rows are 20 px high from y 0 (stars at x 100-150,
+// heart at 200-220); playlist manager rows are 20 px high under a 20 px header.
+function playlistContext() {
+    const calls = [];
+    // Stands in for any host or theme object the tested code only passes along.
+    const any = new Proxy(function () { }, {
+        get: (t, key) => key === Symbol.toPrimitive ? () => 0 : any,
+        apply: () => any, construct: () => any
+    });
+    const log = (name) => (...args) => { calls.push([name, ...args]); };
+    const names = ['Media', 'Active', 'Rock', 'Jazz'];
+    const context = vm.createContext({
+        console, calls, any, fb: { CopyHandleListToClipboard: () => context.copied }, gdi: any, utils: { IsKeyPressed: () => false },
+        window: { Repaint() { }, RepaintRect() { }, SetCursor() { }, SetProperty() { }, GetProperty: (key, value) => value,
+            SetTimeout: () => 1, ClearTimeout() { }, SetInterval: () => 1, ClearInterval() { } },
+        plman: {
+            ActivePlaylist: 1, PlaylistCount: names.length, GetPlaylistName: (i) => names[i], IsAutoPlaylist: () => false,
+            IsPlaylistItemSelected: () => false, GetPlaylistSelectedItems: () => ({ Count: 0 }), IsPlaylistLocked: () => false,
+            FindPlaylist: () => 2, SetPlaylistFocusItem() { }, ClearPlaylistSelection() { }, SetPlaylistSelectionSingle() { },
+            RemovePlaylistSwitch: log('remove playlist'), SortPlaylistsByName: log('sort playlists'), MovePlaylist: log('move playlist'),
+            ExecutePlaylistDefaultAction: log('play'), UndoBackup: log('undo'), SortByFormatV2: log('sort tracks'),
+            RemovePlaylistSelection: log('remove tracks')
+        },
+        properties: { defaultPlaylistItemAction: 'Play' }, cTouch: {}, cList: {}, cTrack: { height: 20 }, cGroup: { pattern_idx: 0 },
+        cPlaylistManager: { visible: true, rowHeight: 20, drag_target_id: -1, drag_source_id: -1 },
+        dragndrop: {}, cScrollBar: { width: 0 }, cRow: {}, cHeaderBar: {}, zoom: (n) => n, g_dpi: 100, full_repaint() { },
+        columns: { rating: true, rating_x: 100, rating_w: 50, mood: true, mood_x: 200, mood_w: 23, pressed: null },
+        ratingCanWrite: () => true, writeRatingCommand: (metadb, value) => calls.push(['rate', metadb.id, value]),
+        toggle_loved: (metadb) => calls.push(['love', metadb.id]) > 0,
+        p: { list: { h: 100, playlist: 1, metadblist_selection: { Count: 0 }, selAffected: [], groupby: [{ sortOrder: 'a' }, { sortOrder: 'b' }], updateGroupByPattern() { } },
+            headerBar: { columns: [{ percent: 0, w: 0 }] }, playlistManager: { woffset: 0 } }
+    });
+    context.oScrollBar = function () { return any; };
+    const js = 'vendor/jsplaylist-mod/js/';
+    vm.runInContext(read(js + 'WSHcommon.js'), context);
+    for (const name of ['RivageUI', 'RivageBackdrop', 'ICONS', 'chars', 'g_font', 'g_font_small', 'g_font_wd2', 'g_font_icon', 'g_z8', 'g_z16',
+        'g_color_normal_bg', 'g_color_normal_txt', 'g_color_selected_bg', 'g_color_selected_txt', 'g_color_highlight']) if (!(name in context)) context[name] = any;
+    for (const file of ['WSHplaylist.js', 'WSHplaylistmanager.js', 'WSHschema.js']) vm.runInContext(read(js + file), context);
+    return context;
+}
+
+function playlistRows(context) {
+    const rows = vm.runInContext(`[0, 1].map(function (i) {
+        var row = new oItem(1, i, 0, { id: i, RawPath: 'file' }, i, 0, i, 1, 0, null, 0);
+        row.x = 0; row.y = i * 20; row.w = 300; row.h = 20; row.rating = 2; row.mood = 0;
+        return row;
+    })`, context);
+    return (event, x, y) => {
+        context.calls.length = 0;
+        if (event === 'down') context.columns.pressed = null;
+        rows.forEach((row) => row.check(event, x, y));
+        if (event === 'up') context.columns.pressed = null;
+        return context.calls.slice();
+    };
+}
+
+test('a star or heart only changes when the press began on it', () => {
+    const context = playlistContext();
+    const mouse = playlistRows(context);
+    mouse('down', 135, 30);
+    assert.deepStrictEqual(mouse('up', 135, 30), [['rate', 1, 4]], 'also without a mouse move first');
+    mouse('down', 135, 30);
+    assert.deepStrictEqual(mouse('up', 135, 30), [['rate', 1, 0]], 'the same star clears it');
+    mouse('down', 205, 10);
+    assert.deepStrictEqual(mouse('up', 205, 10), [['love', 0]]);
+
+    mouse('down', 20, 10);
+    assert.deepStrictEqual(mouse('up', 135, 10), [], 'a drag from the title');
+    mouse('down', 135, 10);
+    assert.deepStrictEqual(mouse('up', 135, 30), [], 'a press on another track');
+    mouse('down', 135, 10);
+    assert.deepStrictEqual(mouse('up', 205, 10), [], 'a press on the stars, let go on the heart');
+});
+
+test('a double-click on a star rates once and does not play the track', () => {
+    const mouse = playlistRows(playlistContext());
+    mouse('down', 135, 10);
+    assert.deepStrictEqual(mouse('up', 135, 10), [['rate', 0, 4]]);
+    assert.deepStrictEqual(mouse('dblclk', 135, 10), []);
+    assert.deepStrictEqual(mouse('up', 135, 10), []);
+    assert.deepStrictEqual(mouse('dblclk', 20, 10), [['play', 1, 0]]);
+});
+
+test('a hidden Rating or Loved column takes no clicks', () => {
+    const context = playlistContext();
+    const mouse = playlistRows(context);
+    context.columns.rating = context.columns.mood = false;
+    for (const x of [135, 205]) {
+        mouse('down', x, 10);
+        assert.deepStrictEqual(mouse('up', x, 10), []);
+    }
+});
+
+// The manager lists playlists 0, 2 and 3, as it does when the active one is left out.
+function playlistManager(context) {
+    const manager = vm.runInContext(`(function () {
+        var m = new oPlaylistManager('m');
+        cPlaylistManager.rowHeight = 20;
+        m.scrollbar = {}; m.x = 100; m.woffset = 100; m.y = 0; m.w = 100; m.h = 200; m.rowTotal = 3; m.refresh = function () { };
+        m.playlists = [0, 2, 3].map(function (idx, row) { return new oPlaylist(idx, row, false, m); });
+        m.playlists.concat({ bt_remove: m.sortAz_button }, { bt_remove: m.sortZa_button }).forEach(function (pl, row) {
+            var b = pl.bt_remove;
+            b.w = b.h = 16; b.x = row < 3 ? 80 : 10 + (row - 3) * 20; b.y = row < 3 ? 22 + row * 20 : 182;
+        });
+        return m;
+    })()`, context);
+    return (event, x, y) => {
+        context.calls.length = 0;
+        manager.check(event, x, y);
+        return context.calls.slice();
+    };
+}
+
+test('X removes the playlist it was pressed on, by its real position', () => {
+    const mouse = playlistManager(playlistContext());
+    mouse('down', 88, 50);
+    assert.deepStrictEqual(mouse('up', 88, 50), [['remove playlist', 2]]);
+    mouse('down', 88, 50);
+    assert.deepStrictEqual(mouse('up', 40, 50), [], 'let go elsewhere');
+    assert.deepStrictEqual(mouse('up', 88, 50), [], 'no press at all');
+});
+
+test('dragging a playlist onto another moves it and never removes or sorts', () => {
+    const context = playlistContext();
+    const mouse = playlistManager(context);
+    mouse('down', 40, 30);
+    mouse('move', 60, 60);
+    mouse('move', 88, 70);
+    assert.deepStrictEqual(mouse('up', 88, 70), [['move playlist', 0, 3]]);
+    mouse('down', 40, 30);
+    assert.deepStrictEqual(mouse('up', 18, 190), [], 'let go on A-Z');
+    mouse('down', 18, 190);
+    assert.deepStrictEqual(mouse('up', 18, 190), [['sort playlists', 1]]);
+});
+
+test('playlist settings never remove a playlist, and re-sort only for a new grouping, with undo', () => {
+    const context = playlistContext();
+    Object.assign(context, { cover: {}, image_cache: function () { }, update_playlist() { }, resize_panels() { }, checkMediaLibrayPlaylist() { } });
+    context.p.list.setItems = () => { };
+    const set = (id, value) => {
+        context.calls.length = 0;
+        const rows = context.settings_schema().flatMap((section) => section.items);
+        rows.find((row) => row.id === id).set(value);
+        return context.calls.slice();
+    };
+    assert.deepStrictEqual(set('layout.historyPlaylist', false), []);
+    assert.deepStrictEqual(set('layout.mediaLibraryPlaylist', false), []);
+    assert.deepStrictEqual(set('grouping.groupBy', 0), []);
+    assert.deepStrictEqual(set('grouping.groupBy', 1), [['undo', 1], ['sort tracks', 1, 'b', 1]]);
+});
+
+test('Cut keeps the tracks when they could not be copied', () => {
+    const context = playlistContext();
+    const menu = { AppendMenuItem() { }, AppendMenuSeparator() { }, TrackPopupMenu: () => 1003 };
+    context.window.CreatePopupMenu = () => menu;
+    context.fb.CreateContextMenuManager = () => context.any;
+    context.fb.CheckClipboardContents = () => false;
+    context.plman.GetPlaylistFocusItemIndex = () => 0;
+    context.plman.GetPlaylistItems = () => ({ Count: 0 });
+    const list = vm.runInContext('new oList("list", 1)', context);
+    context.copied = false;
+    list.contextMenu(0, 0, 0, 0);
+    assert.deepStrictEqual(context.calls, []);
+    context.copied = true;
+    list.contextMenu(0, 0, 0, 0);
+    assert.deepStrictEqual(context.calls, [['undo', 1], ['remove tracks', 1]]);
+});
+
 // Runs Rewind's "Save as image" on a small made-up history; returns what it did.
 async function saveRewindImage(getArt, saved, view) {
     const calls = { drawn: [], covers: 0, height: 0, popups: 0, opened: 0 };

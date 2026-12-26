@@ -57,8 +57,6 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 	this.obj = obj;
 	this.empty_row_index = empty_row_index;
 	this.tracktype = TrackType(this.metadb.RawPath.substring(0, 4));
-	this.l_rating = 0;
-	this.l_mood = 0;
 	this.queue_idx = undefined;
 	// Cache prepared title-format evaluators and their evaluated text per loaded row/column.
 	// Non-playing rows are stable, so their final strings are evaluated once and reused for
@@ -954,12 +952,8 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 		var col_cover_w = (p.headerBar.columns[0].percent > 0 ? p.headerBar.columns[0].w : 0);
 		this.ishover = (x >= this.x + col_cover_w && x < this.x + this.w && y >= this.y && y < this.y + this.h - groupDelta);
 
-		var prev_rating_hover = this.rating_hover;
-		var prev_l_rating = this.l_rating;
-		var prev_mood_hover = this.mood_hover;
-		var prev_l_mood = this.l_mood;
-		this.rating_hover = (this.type == 0 && this.empty_row_index == 0 && x >= columns.rating_x && x <= columns.rating_x + columns.rating_w && y > this.y + 2 && y < this.y + this.h - 2);
-		this.mood_hover = (this.type == 0 && this.empty_row_index == 0 && x >= columns.mood_x && x <= columns.mood_x + columns.mood_w - 3 && y > this.y + 2 && y < this.y + this.h - 2);
+		this.rating_hover = (columns.rating && this.type == 0 && this.empty_row_index == 0 && x >= columns.rating_x && x <= columns.rating_x + columns.rating_w && y > this.y + 2 && y < this.y + this.h - 2);
+		this.mood_hover = (columns.mood && this.type == 0 && this.empty_row_index == 0 && x >= columns.mood_x && x <= columns.mood_x + columns.mood_w - 3 && y > this.y + 2 && y < this.y + this.h - 2);
 
 		switch (event) {
 		case "down":
@@ -1015,9 +1009,9 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						p.list.metadblist_selection = plman.GetPlaylistSelectedItems(p.list.playlist);
 					} else { // track
 						if (this.rating_hover) {
-							columns.rating_drag = true;
+							columns.pressed = "rating" + this.track_index;
 						} else if (this.mood_hover) {
-							columns.mood_drag = true;
+							columns.pressed = "mood" + this.track_index;
 						} else {
 							if (plman.IsPlaylistItemSelected(p.list.playlist, this.track_index)) {
 								if (p.list.metadblist_selection.Count >= 1) {
@@ -1126,7 +1120,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					p.list.setItems(false);
 					//**p.scrollbar.setCursor(p.list.totalRowVisible, p.list.totalRows, p.list.offset);
 					full_repaint();
-				} else { // track
+				} else if (!this.rating_hover && !this.mood_hover) { // track
 					var cmd = properties.defaultPlaylistItemAction;
 					if (cmd == "Play") {
 						plman.ExecutePlaylistDefaultAction(p.list.playlist, this.track_index);
@@ -1145,6 +1139,10 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 					};
 				};
 				if (!cTouch.down || (cTouch.down && cTouch.down_id == cTouch.up_id)) {
+					// A drag or box selection can end on a star or heart; only a press that
+					// began there counts.
+					var pressed = columns.pressed;
+					columns.pressed = null;
 					if (this.rating_hover) {
 						// Rating
 						// Written to whichever local backend the global "Playback
@@ -1153,11 +1151,12 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						// Playcount 2003 component. See ratingCanWrite()/
 						// writeRatingCommand() in main.js. The old tag-writing
 						// fallback has been removed.
-						if (this.tracktype < 2 && ratingCanWrite()) {
-							if (this.l_rating != this.rating) {
+						if (pressed == "rating" + this.track_index && this.tracktype < 2 && ratingCanWrite()) {
+							var star = Math.min(5, Math.floor((x - columns.rating_x) / Math.round(columns.rating_w / 5)) + 1);
+							if (star != this.rating) {
 								if (this.metadb) {
-									writeRatingCommand(this.metadb, this.l_rating);
-									this.rating = this.l_rating;
+									writeRatingCommand(this.metadb, star);
+									this.rating = star;
 								};
 							} else {
 								writeRatingCommand(this.metadb, 0);
@@ -1168,7 +1167,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						// (2.10) Loved toggle. Loves/unloves locally AND on Last.fm via the
 						// components' own context commands. No tag writing, ever.
 						var was_loved = (this.mood > 0);
-						if (this.tracktype < 2 && toggle_loved(this.metadb, was_loved)) {
+						if (pressed == "mood" + this.track_index && this.tracktype < 2 && toggle_loved(this.metadb, was_loved)) {
 							// optimistic repaint; the real value is re-read on the next metadb change
 							this.mood = was_loved ? 0 : 1;
 							full_repaint();
@@ -1192,8 +1191,6 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 			this.drawRectSel = false;
 			dragndrop.clicked = false;
 			dragndrop.moved = false;
-			columns.rating_drag = false;
-			columns.mood_drag = false;
 			break;
 		case "right":
 			if (this.ishover) {
@@ -1230,23 +1227,6 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 			};
 			break;
 		case "move":
-			if (columns.rating && !columns.rating_drag) {
-				if (this.rating_hover) {
-					var one_star_w = Math.round(columns.rating_w / 5);
-					this.l_rating = Math.floor((x - columns.rating_x) / one_star_w) + 1;
-					if (this.l_rating > 5)
-						this.l_rating = 5;
-				} else {
-					this.l_rating = 0;
-				};
-			};
-			if (columns.mood && !columns.mood_drag) {
-				if (this.mood_hover) {
-					this.l_mood = 1;
-				} else {
-					this.l_mood = 0;
-				};
-			};
 			// update tooltip text
 			if (this.tooltip && this.ishover) {
 				g_tooltip_txt = this.title;
@@ -2598,6 +2578,7 @@ oList = function (object_name, playlist) {
 		switch (event) {
 		case "down":
 			this.mclicked = this.ishover;
+			columns.pressed = null;
 			if (this.ishover) {
 				this.item_clicked = false;
 				var fin = this.items.length;
@@ -2634,6 +2615,7 @@ oList = function (object_name, playlist) {
 					this.items[i].check(event, x, y);
 				};
 			};
+			columns.pressed = null;
 			p.list.drawRectSel_click = false;
 			p.list.drawRectSel = false;
 			// kill timer on rect area refresh for "drawRectSel"
@@ -2858,9 +2840,10 @@ oList = function (object_name, playlist) {
 			plman.RemovePlaylistSelection(this.playlist);
 			break;
 		case 1003:
-			fb.CopyHandleListToClipboard(items);
-			plman.UndoBackup(this.playlist);
-			plman.RemovePlaylistSelection(this.playlist);
+			if (fb.CopyHandleListToClipboard(items)) {
+				plman.UndoBackup(this.playlist);
+				plman.RemovePlaylistSelection(this.playlist);
+			};
 			break;
 		case 1004:
 			fb.CopyHandleListToClipboard(items);

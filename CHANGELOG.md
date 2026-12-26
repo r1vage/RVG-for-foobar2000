@@ -7,6 +7,12 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 ### Fixed
 
 - Panels from other components, such as Atlas, stayed solid in the main tabs even when set to a transparent background. They now show the artwork behind them, also right after foobar2000 starts.
+- **Playlist:** a star or heart changes only when you click it. Before, ending a drag or a selection over one could change the rating or love the track, and double-clicking a star set the rating and then cleared it.
+- **Playlist:** dragging one playlist onto another could delete the other one, and the X could remove the wrong playlist.
+- **Playlist:** turning off "Maintain play-history playlist" or "Maintain Media Library playlist", or importing settings with them off, no longer deletes the playlist.
+- **Playlist:** sorting by group can be undone, and importing settings no longer re-sorts the open playlist when its grouping stays the same.
+- **Playlist:** pressing Esc while dragging tracks onto another playlist now cancels it.
+- **Playlist:** Cut in the right-click menu no longer removes the tracks if they could not be copied.
 
 ## [1.2.0] - 2026-12-22
 

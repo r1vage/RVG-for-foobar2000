@@ -916,6 +916,7 @@ oHeaderBar = function () {
 			window.SetProperty("SYSTEM.Groups.Pattern Index", cGroup.pattern_idx);
 			// if a Playlist Filter is defined for the Active Playlist (current), DO NOT try to change current pattern!
 			if (!found && default_pattern_index < 0) { // no filter found, we can apply selected pattern and sort the playlist
+				plman.UndoBackup(plman.ActivePlaylist);
 				plman.SortByFormatV2(plman.ActivePlaylist, p.list.groupby[cGroup.pattern_idx].sortOrder, 1);
 				p.list.updateHandleList(plman.ActivePlaylist, false);
 				p.list.setItems(true);
@@ -925,6 +926,7 @@ oHeaderBar = function () {
 			break;
 		case (idx >= 50 && idx < 80):
 			if ((!found && default_pattern_index < 0) || playlist_pattern_index == idx - sortByMenuIdx) {
+				plman.UndoBackup(plman.ActivePlaylist);
 				plman.SortByFormatV2(plman.ActivePlaylist, p.list.groupby[idx - sortByMenuIdx].sortOrder, 1);
 			};
 			break;
@@ -1081,6 +1083,7 @@ oHeaderBar = function () {
 		if (idx < 0 || !p.list.groupby[idx] || p.list.groupby[idx].sortOrder == "null")
 			return false;
 
+		plman.UndoBackup(plman.ActivePlaylist);
 		plman.SortByFormatV2(plman.ActivePlaylist, p.list.groupby[idx].sortOrder, 1);
 		full_repaint();
 		return true;

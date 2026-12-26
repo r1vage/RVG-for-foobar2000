@@ -81,10 +81,9 @@ function settings_schema() {
 			set: function (v) { sset("CUSTOM Show Scrollbar", "showscrollbar", v, relayout); } },
 		{ id: "layout.mediaLibraryPlaylist", type: "toggle", label: "Maintain Media Library playlist", get: function () { return cPlaylistManager.mediaLibraryPlaylist; },
 			set: function (v) { cPlaylistManager.mediaLibraryPlaylist = v; window.SetProperty("SYSTEM.Media Library Playlist", v);
-				if (v) { checkMediaLibrayPlaylist(); } else if (plman.GetPlaylistName(0) == "Media Library") { plman.RemovePlaylistSwitch(0); }; full_repaint(); } },
+				if (v) checkMediaLibrayPlaylist(); full_repaint(); } },
 		{ id: "layout.historyPlaylist", type: "toggle", label: "Maintain play-history playlist", get: function () { return cPlaylistManager.enableHistoricPlaylist; },
-			set: function (v) { cPlaylistManager.enableHistoricPlaylist = v; window.SetProperty("CUSTOM Historic Playlist enabled", v);
-				if (v) { addToHistoricPlaylist(null); } else { var ix = plman.FindPlaylist("Historic"); if (ix > -1) plman.RemovePlaylistSwitch(ix); }; full_repaint(); } }
+			set: function (v) { cPlaylistManager.enableHistoricPlaylist = v; window.SetProperty("CUSTOM Historic Playlist enabled", v); } }
 	]},
 
 	{ section: "Rows", items: [
@@ -146,10 +145,14 @@ function settings_schema() {
 			options: function () { var o = []; for (var i = 0; i < p.list.groupby.length; i++) o.push({ label: p.list.groupby[i].label, value: i }); return o; },
 			get: function () { return gi(); },
 			set: function (v) {
+				if (v == gi()) return; // a settings import re-sends every value; do not re-sort for it
 				cGroup.pattern_idx = v;
 				window.SetProperty("SYSTEM.Groups.Pattern Index", v);
 				p.list.updateGroupByPattern(v);
-				try { plman.SortByFormatV2(plman.ActivePlaylist, p.list.groupby[v].sortOrder, 1); } catch (e) {};
+				try {
+					plman.UndoBackup(plman.ActivePlaylist);
+					plman.SortByFormatV2(plman.ActivePlaylist, p.list.groupby[v].sortOrder, 1);
+				} catch (e) {};
 				rebuild();
 			},
 			hidden: function () { return !properties.showgroupheaders; } },

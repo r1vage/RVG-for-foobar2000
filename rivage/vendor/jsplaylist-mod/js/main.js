@@ -680,11 +680,10 @@ columns = {
 	rating: false,
 	rating_x: 0,
 	rating_w: 0,
-	rating_drag: false,
 	mood: false,
 	mood_x: 0,
 	mood_w: 0,
-	mood_drag: false
+	pressed: null // the star or heart the mouse went down on: control name + track index
 };
 
 //=================================================// Row density (2.3)
@@ -3259,6 +3258,8 @@ var act_pls = plman.ActivePlaylist;
 		// Esc cancels the drag; the button-up then drops nothing.
 		if (vkey == VK_ESCAPE) {
 			dragndrop.drag_in = false;
+			dragndrop.clicked = false;
+			dragndrop.moved = false;
 			dragndrop.drag_id = -1;
 			dragndrop_clear_marker();
 			window.SetCursor(IDC_ARROW);
