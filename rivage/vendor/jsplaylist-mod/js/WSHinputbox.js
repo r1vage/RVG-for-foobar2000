@@ -775,7 +775,6 @@ oInputbox = function (w, h, default_text, empty_text, textcolor, backcolor, bord
 
 	this.on_char = function (code, mask) {
 		if (code == 1 && this.edit && mask == KMask.ctrl) {
-			this.Spos = 0;
 			this.Cpos = this.text.length;
 			this.select = true;
 			this.repaint();

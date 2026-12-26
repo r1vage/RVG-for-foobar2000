@@ -27,7 +27,6 @@ var smooth_scroll = { shown: null, active: false, from: 0, target: 0, start: 0, 
 var SMOOTH_SCROLL_TRACE = !!window.GetProperty("SYSTEM.Trace smooth scroll", false);
 // drag'n drop from windows system
 var g_dragndrop_status = false;
-var g_dragndrop_y = -1;
 var g_dragndrop_bottom = false;
 var g_dragndrop_trackId = -1;
 var g_dragndrop_rowId = -1;
@@ -352,8 +351,6 @@ images = {
 	sortdirection: null,
 	glass_reflect: null,
 	nocover: null,
-	noartist: null,
-	stream: null,
 	logo: null,
 	beam: null,
 	loading: null,
@@ -369,8 +366,6 @@ system_init();
 
 // =================================================================== // Titleformat field
 var tf_group_key = null;
-// tf fields used in incremental search feature
-var tf_artist = fb.TitleFormat("$if(%length%,%artist%,'Stream')");
 
 // =================================================================== // Singletons
 cRow = { // references of row height (zoom 100%)
@@ -511,9 +506,6 @@ cover = {
 
 cList = {
 	search_string: "",
-	incsearch_font: gdi_font("lucida console", zoom(9, g_dpi), 0),
-	incsearch_font_big: gdi_font("lucida console", zoom(20, g_dpi), 1),
-	inc_search_noresult: false,
 	clear_incsearch_timer: false,
 	incsearch_timer: false,
 	repaint_timer: false,
@@ -523,7 +515,6 @@ cList = {
 	scroll_delta: cTrack.height,
 	scroll_direction: 1,
 	scroll_step: Math.floor(cTrack.height / 3),
-	scroll_div: 2,
 	borderWidth: Math.ceil(cRow.headerBar_h * g_dpi / 100 / 14),
 	beam_timer: false,
 	enableExtraLine: window.GetProperty("SYSTEM.Enable Extra Line", true)
@@ -872,13 +863,6 @@ function qs_refresh(prev) {
 	else
 		full_repaint();
 	qs_touch();
-};
-
-function focus_incremental_match(next) {
-	if (next)
-		qs_step(1);
-	else
-		qs_go(qs_index_from(Math.max(0, p.list.focusedTrackId), qs_current()));
 };
 
 function qs_delay_ms() {
@@ -1298,11 +1282,7 @@ function stats_column_tf(tf) {
 //=================================================// Album accent consumer (2.2)
 // JSPlaylist does not extract artwork itself - the tabs panel is the sole producer (see
 // jsplitter\rivage\tab-switcher-right.js + jsplitter\rivage\shared\album_accent_engine.js).
-// update_album_accent() is kept as a no-op call site so on_playback_new_track() below reads
-// the same as before; the actual colour arrives via on_notify_data()'s UPDATE case.
-function update_album_accent(image, metadb) {
-	// Intentionally empty: extraction happens in the tabs panel only.
-};
+// The colour arrives via on_notify_data()'s UPDATE case.
 
 // When nothing is playing the background still follows the focused playlist item,
 // exactly like jssp. Cheap: an album cache key skips repeats within the same album, and
@@ -1712,8 +1692,6 @@ function adjustMetrics(origin) {
 	get_font();
 	p.playlistManager.setButtons();
 	p.playlistManager.refresh("", false, false, false);
-	cList.incsearch_font = gdi_font("lucida console", zoom(9, g_dpi), 0);
-	cList.incsearch_font_big = gdi_font("lucida console", zoom(20, g_dpi), 1);
 	cList.borderWidth = Math.ceil(cRow.headerBar_h * g_dpi / 100 / 14);
 
 	//
@@ -2875,25 +2853,7 @@ if (utils.IsKeyPressed(VK_CONTROL)) {
 		if (!g_mouse_wheel_timer) {
 			// set scroll speed / mouse y offset from panel limits
 			if (g_dragndrop_status) {
-				if (g_dragndrop_y < p.list.y + cTrack.height) {
-					var s = Math.abs(g_dragndrop_y - (p.list.y + cTrack.height));
-					var h = Math.ceil(cTrack.height / 2);
-					if (s > h)
-						s = h;
-					var t = h - s + 1;
-					var r = Math.round(500 / h);
-					var scroll_speed_ms = ((t * r) < 10 ? 10 : (t * r));
-				} else if (g_dragndrop_y > p.list.y + p.list.h - cTrack.height) {
-					var s = Math.abs(g_dragndrop_y - (p.list.y + p.list.h - cTrack.height));
-					var h = Math.ceil(cTrack.height / 2);
-					if (s > h)
-						s = h;
-					var t = h - s + 1;
-					var r = Math.round(500 / h);
-					var scroll_speed_ms = ((t * r) < 10 ? 10 : (t * r));
-				} else {
-					scroll_speed_ms = 20;
-				};
+				var scroll_speed_ms = Math.max(10, Math.round(500 / Math.ceil(cTrack.height / 2)));
 			} else {
 				if (mouse_y < p.list.y) {
 					var s = Math.abs(mouse_y - p.list.y);
@@ -3791,10 +3751,6 @@ function on_playback_new_track(metadb) {
 	g_focus_bg_timer && window.ClearTimeout(g_focus_bg_timer);
 	g_focus_bg_timer = false;
 
-	// Accent is produced by the tabs panel only; update_album_accent() is a no-op call site
-	// kept so this reads the same as the pre-refactor flow.
-	update_album_accent(null, metadb);
-
 	// Follow playback, but only within the playlist already on screen: scrolls the new track
 	// into view (no keyboard-cursor steal) when it's playing from the playlist the user is
 	// currently looking at, and is a no-op when it's playing from a different playlist - so
@@ -4136,7 +4092,6 @@ function load_image_any_format(base_path_no_ext) {
 
 function get_images() {
 	var gb;
-	var gui_font = gdi_font("guifx v2 transports", 15, 0);
 
 	images.glass_reflect = draw_glass_reflect(400, 400);
 
@@ -4148,8 +4103,6 @@ function get_images() {
 	images.sortdirection.ReleaseGraphics(gb);
 
 	images.nocover = load_image_any_format(images.path + "nocover");
-	images.noartist = load_image_any_format(images.path + "noartist");
-	images.stream = gdi.Image(images.path + "stream.png");
 	images.loading = gdi.Image(images.path + "load.png");
 	images.logo = gdi.Image(images.path + "logo.png");
 	images.beam = draw_beam_image();

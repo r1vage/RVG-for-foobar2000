@@ -69,8 +69,6 @@ if (typeof RivageBackdrop === 'undefined') {
         var FRAME_RETRY_IDLE_MS = 5000;
         // Diagnostics only: separates "no parent ever answered" from "answers
         // arrived and were rejected", which need completely different fixes.
-        var frameResponsesSeen = 0;
-        var frameRejectReason = '';
         var FRAME_PARENT_REDISCOVER_MS = 1800;
         var frameInstanceToken = 'rvg-' + new Date().getTime().toString(36) + '-' +
             Math.floor(Math.random() * 0x100000000).toString(36);
@@ -1167,17 +1165,11 @@ if (typeof RivageBackdrop === 'undefined') {
             return updateRootFrame(width, height, true);
         }
 
-        function rejectFrame(reason) {
-            frameRejectReason = reason;
-            return false;
-        }
-
         function adoptFrameResponse(info) {
             if (!info || info.version !== 1 || String(info.token || '') !== frameInstanceToken) return false;
-            frameResponsesSeen += 1;
             var responseRequest = Number(info.request) || 0;
-            if (responseRequest <= 0 || responseRequest > frameRequestSequence) return rejectFrame('request id out of range');
-            if (ownFrame.request && responseRequest < ownFrame.request) return rejectFrame('superseded by a newer request');
+            if (responseRequest <= 0 || responseRequest > frameRequestSequence) return false;
+            if (ownFrame.request && responseRequest < ownFrame.request) return false;
 
             var size = safeOwnSize();
             var width = Math.max(0, Math.round(Number(info.width) || 0));
@@ -1190,14 +1182,13 @@ if (typeof RivageBackdrop === 'undefined') {
             var rootToken = String(info.rootToken || '');
             var responseRootGeneration = Math.max(0, Math.round(Number(info.rootGeneration) || 0));
             if (!parentToken || !rootToken || responseRootGeneration <= 0 ||
-                width <= 0 || height <= 0 || rootWidth <= 0 || rootHeight <= 0) return rejectFrame('incomplete payload');
+                width <= 0 || height <= 0 || rootWidth <= 0 || rootHeight <= 0) return false;
 
             // FRAME_ROOT is global and sets the newest acceptable epoch.
-            if (seenRootToken && rootToken !== seenRootToken) return rejectFrame('answer from a different root');
-            if (seenRootGeneration && responseRootGeneration < seenRootGeneration) return rejectFrame('answer from an older root generation');
+            if (seenRootToken && rootToken !== seenRootToken) return false;
+            if (seenRootGeneration && responseRootGeneration < seenRootGeneration) return false;
             if (!closeSize(width, size.width) || !closeSize(height, size.height)) {
-                return rejectFrame('size mismatch: answered ' + width + 'x' + height +
-                    ', we are ' + size.width + 'x' + size.height);
+                return false;
             }
 
             // Once attached, only the established immediate parent may update us.
@@ -1205,7 +1196,7 @@ if (typeof RivageBackdrop === 'undefined') {
             // expectation in requests and the next accepted response can rebind it.
             if (ownFrame.parentToken && parentToken !== ownFrame.parentToken &&
                 (!ownFrame.stale || !staleSince || frameNow() - staleSince <= FRAME_PARENT_REDISCOVER_MS)) {
-                return rejectFrame('answer from a parent we are not attached to');
+                return false;
             }
 
             var before = frameStamp(ownFrame);
@@ -1226,7 +1217,6 @@ if (typeof RivageBackdrop === 'undefined') {
             seenRootGeneration = Math.max(seenRootGeneration, responseRootGeneration);
             staleSince = 0;
             frameRetryAttempts = 0;
-            frameRejectReason = '';
             clearFrameRequestTimer();
 
             if (before !== frameStamp(ownFrame)) {
@@ -1828,17 +1818,6 @@ if (typeof RivageBackdrop === 'undefined') {
             return true;
         }
 
-        function resetConsumer() {
-            clearImageRetry();
-            discardAllImages();
-            releaseSolidSurface();
-            requestedPath = '';
-            requestedLoadKey = '';
-            directLoadAttemptedKey = '';
-            if (loadWork) loadWork.request(makeLoadKey('', currentDrawMode()));
-            invalidateConsumerFrame(false);
-        }
-
         return {
             version: '1.20.0',
             defaults: {
@@ -1864,19 +1843,6 @@ if (typeof RivageBackdrop === 'undefined') {
             consumeGeometry: consumeGeometry,
             setRootFrame: setRootFrame,
             refreshRootFrame: refreshRootFrame,
-            getFrameSnapshot: function () {
-                return {
-                    valid: !!ownFrame.valid, root: !!ownFrame.root, stale: !!ownFrame.stale,
-                    x: ownFrame.x, y: ownFrame.y, width: ownFrame.width, height: ownFrame.height,
-                    rootWidth: ownFrame.rootWidth, rootHeight: ownFrame.rootHeight,
-                    parentToken: ownFrame.parentToken, rootToken: ownFrame.rootToken,
-                    rootGeneration: ownFrame.rootGeneration, seenRootGeneration: seenRootGeneration,
-                    responsesSeen: frameResponsesSeen,
-                    retryAttempts: frameRetryAttempts,
-                    rejectReason: frameRejectReason,
-                    ownName: safeOwnName(), ownScript: safeOwnScriptName()
-                };
-            },
             paint: paint,
             isMicaMode: isMicaMode,
             isArtworkPaletteMode: isArtworkPaletteMode,
@@ -1884,8 +1850,7 @@ if (typeof RivageBackdrop === 'undefined') {
             isActive: isActive,
             invalidateConsumerFrame: invalidateConsumerFrame,
             prefetchSharedTheme: prefetchSharedTheme,
-            onSharedThemeChanged: onSharedThemeChanged,
-            resetConsumer: resetConsumer
+            onSharedThemeChanged: onSharedThemeChanged
         };
     }());
 }

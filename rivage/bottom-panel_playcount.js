@@ -1004,8 +1004,7 @@ var MENU_ID = {
     dateTime: 21,
     refresh: 30,
     configure: 31,
-    backgroundWith: 32,
-    backgroundWithout: 33
+    backgroundWith: 32
 };
 
 function regionIsTimeToggle(region) {

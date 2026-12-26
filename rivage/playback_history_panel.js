@@ -1558,10 +1558,6 @@ function repaintHistoryRow(index, force) {
     }
 }
 
-function repaintHoveredRow(index, force) {
-    repaintHistoryRow(index, force);
-}
-
 // Painting
 
 function paintPanelBackground(gr) {
@@ -2147,8 +2143,8 @@ function on_mouse_move(x, y) {
 
     if (nextIndex === previousIndex) return;
     hoveredHistoryIndex = nextIndex;
-    repaintHoveredRow(previousIndex, false);
-    repaintHoveredRow(nextIndex, false);
+    repaintHistoryRow(previousIndex, false);
+    repaintHistoryRow(nextIndex, false);
 }
 
 function on_mouse_leave() {
@@ -2160,9 +2156,9 @@ function on_mouse_leave() {
     setHistoryCursor(-1);
     setHistoryTooltip('');
 
-    repaintHoveredRow(previousHover, false);
+    repaintHistoryRow(previousHover, false);
     if (previousPressed !== previousHover) {
-        repaintHoveredRow(previousPressed, false);
+        repaintHistoryRow(previousPressed, false);
     }
 }
 
@@ -2176,11 +2172,11 @@ function on_mouse_lbtn_down(x, y) {
     setHistoryCursor(nextIndex);
     setHistoryTooltip(historyRowTooltipText(nextIndex));
 
-    repaintHoveredRow(previousPressed, false);
+    repaintHistoryRow(previousPressed, false);
     if (previousHover !== previousPressed) {
-        repaintHoveredRow(previousHover, false);
+        repaintHistoryRow(previousHover, false);
     }
-    repaintHoveredRow(nextIndex, false);
+    repaintHistoryRow(nextIndex, false);
 
     return nextIndex >= 0;
 }
@@ -2197,11 +2193,11 @@ function on_mouse_lbtn_up(x, y) {
     setHistoryCursor(releasedIndex);
     setHistoryTooltip(historyRowTooltipText(releasedIndex));
 
-    repaintHoveredRow(clickedIndex, false);
+    repaintHistoryRow(clickedIndex, false);
     if (previousHover !== clickedIndex && previousHover !== releasedIndex) {
-        repaintHoveredRow(previousHover, false);
+        repaintHistoryRow(previousHover, false);
     }
-    repaintHoveredRow(releasedIndex, false);
+    repaintHistoryRow(releasedIndex, false);
 
     if (activate) {
         jumped = jumpToHistoryEntry(clickedIndex);

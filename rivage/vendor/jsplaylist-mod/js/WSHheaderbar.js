@@ -84,7 +84,6 @@ oHeaderBar = function () {
 	this.clickX = 0;
 
 	this.setButtons = function () {
-		var gfx_font = gdi_font("guifx v2 transports", 15, 0);
 
 		if (properties.themed) {
 			var color_txt = g_syscolor_button_txt;
@@ -428,7 +427,6 @@ oHeaderBar = function () {
 	this.initColumns = function () {
 		var borderPercent = 0;
 		var previousColumnToDrawId = -1;
-		var totalColumnsToDraw = 0;
 		this.columns.splice(0, this.columns.length);
 		this.borders.splice(0, this.borders.length);
 		if (this.totalColumns == 0) {
@@ -614,7 +612,6 @@ oHeaderBar = function () {
 										window.SetCursor(IDC_SIZEALL);
 									};
 									this.columnDraggedId = i;
-									this.columnDraggedIdHistoric = i;
 									this.repaint();
 									break;
 								};
@@ -772,12 +769,9 @@ oHeaderBar = function () {
 	this.contextMenu = function (x, y, column_index) {
 		var idx;
 		var _menu = window.CreatePopupMenu();
-		var _this = window.CreatePopupMenu();
 		var _groups = window.CreatePopupMenu();
 		var _sorts = window.CreatePopupMenu();
 		var _patterns = window.CreatePopupMenu();
-		var _collapsed_height = window.CreatePopupMenu();
-		var _expanded_height = window.CreatePopupMenu();
 		var _columns = window.CreatePopupMenu();
 		var tmp = "",
 		percents = [];

@@ -9,7 +9,6 @@ oScrollbar = function (themed) {
 	} else {
 		this.theme = false;
 	};
-	this.cursorScrollTimer = false;
 	this.buttons = Array(null, null, null);
 
 	this.draw = function (gr, x, y) {
@@ -649,14 +648,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 	};
 	this.setDefaultColors();
 
-	this.setCustomColors = function (color_bg, color_txt) {
-		this.color_bg = color_bg;
-		this.color_txt = color_txt;
-		if (this.cursorHeight)
-			this.setCursorButton();
-		this.setButtons();
-	};
-
 	this.updateCursorPos = function (offset) {
 		this.offset = offset;
 		// calc cursor position and height / offset
@@ -677,7 +668,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 		//
 		this.setButtons();
 		this.totalRowsFull = Math.floor(this.h / this.itemHeight);
-		this.totalRowsVisibles = Math.ceil(this.h / this.itemHeight);
 		this.visible = (this.total > this.totalRowsFull);
 		if (this.showButtons) {
 			this.buttonHeight = this.buttons[this.buttonType.up].h;
@@ -759,17 +749,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 		return newOffset;
 	};
 
-	this.setCursorPosFromOffset = function () {
-		return;
-		this.cursorY = Math.round((this.y + this.buttonHeight) + this.offset * (this.cursorAreaHeight / this.total));
-		if (this.cursorY + this.cursorHeight > this.cursorAreaY + this.cursorAreaHeight) {
-			this.cursorY = (this.cursorAreaY + this.cursorAreaHeight) - this.cursorHeight;
-		};
-		if (this.cursorY < this.cursorAreaY) {
-			this.cursorY = this.cursorAreaY;
-		};
-	};
-
 	this.cursorCheck = function (event, x, y) {
 		this.ishover = (x >= this.x && x <= this.x + this.w && y >= this.cursorY && y <= (this.cursorY + this.cursorHeight));
 
@@ -789,7 +768,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 			this.buttons[this.buttonType.cursor].checkstate(event, x, y);
 			if (this.cursorDrag) {
 				eval(this.parentObject).offset = this.getOffsetFromCursorPos();
-				this.setCursorPosFromOffset();
 				this.parentRepaint();
 			};
 			this.cursorClickX = 0;
@@ -830,7 +808,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 		this.isHoverScrollbar = (x >= this.x && x <= this.x + this.w && y >= this.y && y <= this.y + this.h);
 		this.isHoverCursor = (x >= this.x && x <= this.x + this.w && y >= this.cursorY && y <= this.cursorY + this.cursorHeight);
 		this.isHoverEmptyArea = (x >= this.x && x <= this.x + this.w && y >= this.y + this.buttonHeight && y <= this.cursorAreaY + this.cursorAreaHeight) && !this.isHoverCursor;
-		this.isHoverButtons = this.isHoverScrollbar && !this.isHoverCursor && !this.isHoverEmptyArea;
 
 		// cursor events
 		if (!this.buttonClick)
@@ -901,7 +878,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 					};
 					cScrollBar.timerCounter = 0;
 					this.buttons[i].checkstate(event, x, y);
-					this.setCursorPosFromOffset();
 					break;
 				default:
 					this.buttons[i].checkstate(event, x, y);
@@ -977,66 +953,6 @@ oScrollBar = function (id, object_name, x, y, w, h, total_items, item_height, of
 			};
 		};
 	};
-
-	this.on_key = function (event, vkey) {
-		switch (event) {
-		case "down":
-			switch (vkey) {
-			case VK_DOWN:
-				var max_offset = this.total - this.totalRowsFull;
-				this.offset = (this.offset + 1 >= max_offset ? max_offset : this.offset + 1);
-				eval(this.parentObject).offset = this.offset;
-				this.updateCursorPos(this.offset);
-				this.parentRepaint();
-				cScrollBar.obj = eval(this.objectName);
-				if (!cScrollBar.timerID) {
-					cScrollBar.timerID = window.SetInterval(function () {
-							if (cScrollBar.timerCounter > 7) {
-								var obj = cScrollBar.obj;
-								var max_offset = obj.total - obj.totalRowsFull;
-								obj.offset = (obj.offset + 1 >= max_offset ? max_offset : obj.offset + 1);
-								eval(obj.parentObject).offset = obj.offset;
-								obj.updateCursorPos(obj.offset);
-								obj.parentRepaint();
-							} else {
-								cScrollBar.timerCounter++;
-							};
-						}, 60);
-				};
-				break;
-			case VK_UP:
-				this.offset = this.offset > 0 ? this.offset - 1 : 0;
-				eval(this.parentObject).offset = this.offset;
-				this.updateCursorPos(this.offset);
-				this.parentRepaint();
-				cScrollBar.obj = eval(this.objectName);
-				if (!cScrollBar.timerID) {
-					cScrollBar.timerID = window.SetInterval(function () {
-							if (cScrollBar.timerCounter > 7) {
-								var obj = cScrollBar.obj;
-								obj.offset = obj.offset > 0 ? obj.offset - 1 : 0;
-								eval(obj.parentObject).offset = obj.offset;
-								obj.updateCursorPos(obj.offset);
-								obj.parentRepaint();
-							} else {
-								cScrollBar.timerCounter++;
-							};
-						}, 60);
-				};
-				break;
-			};
-			break;
-		case "up":
-			if (cScrollBar.timerID) {
-				window.ClearInterval(cScrollBar.timerID);
-				cScrollBar.timerID = false;
-			};
-			cScrollBar.timerCounter = 0;
-			break;
-		};
-	};
-
-	this.on_char = function (code) {};
 
 	this.on_focus = function (is_focused) {};
 };

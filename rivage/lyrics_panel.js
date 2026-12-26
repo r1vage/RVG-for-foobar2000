@@ -44,9 +44,6 @@ var IDC_ARROW = 32512;
 var IDC_HAND = 32649;
 
 // Raw Win32 flags used by the opt-in warning and host panel-properties gesture.
-var MB_YESNO = 0x00000004;
-var MB_ICONWARNING = 0x00000030;
-var IDYES = 6;
 
 var VK_LWIN = 0x5B;
 var VK_RWIN = 0x5C;

@@ -156,8 +156,6 @@ if (typeof RivageScale === 'undefined') {
             version: UI_SCALE_VERSION,
             dpi: dpi,
             hostDpi: hostDpi,
-            percent: effectivePercent,
-            isOverridden: function () { return overridePercent() > 0; },
             mode: function () { return mode; },
             getSchemaEntries: getSchemaEntries,
             applySetting: applySetting

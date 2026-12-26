@@ -1158,6 +1158,94 @@ test('the middle and root splitters end a drag whose release was lost, and do no
         });
 });
 
+// ---- Scoring, periods, paging and retries ----
+
+test('Rediscover ranks long-unplayed favourites and leaves out hidden, recent and rarely played music', () => {
+    const context = vm.createContext({ include() { }, RivageFailure: { reporter: () => () => { } }, fb: { ProfilePath: '' },
+        FbMetadbHandleList: function () { this.names = []; this.Add = (name) => this.names.push(name); } });
+    vm.runInContext(read('shared/rediscover_score.js'), context);
+    const api = context.RivageRediscover;
+    const row = (i, title, plays, daysAgo, extra) => Object.assign({ i, title, plays, last: Date.now() - daysAgo * 86400000, rating: 0, loved: false,
+        artist: 'A', albumArtist: 'A', album: title, year: '', albumKey: 'album:' + title, trackKey: 'track:' + title }, extra);
+    const same = { album: 'Same', albumKey: 'album:Same' };
+    const data = { rows: [
+        row(0, 'plain', 20, 900), row(1, 'loved', 20, 900, { loved: true }), row(2, 'older', 20, 1400), row(3, 'recent', 500, 30),
+        row(4, 'rare', 2, 900), row(5, 'hidden', 50, 900), row(6, 'mixed old', 50, 900, same), row(7, 'mixed new', 1, 10, same)
+    ] };
+    const config = (settings) => ({ settings: Object.assign({ minPlays: 5, gapMonths: 12 }, settings), excluded: { 'album:hidden': 'x' } });
+    const titles = (settings) => Array.from(api.rank(data, { config: config(settings) }), (entry) => entry.title).join();
+    assert.strictEqual(titles({ mode: 'albums' }), 'older,loved,plain', 'an album with one recent play is left out whole');
+    assert.strictEqual(titles({ mode: 'tracks' }), 'older,loved,mixed old,plain');
+    assert.strictEqual(titles({ mode: 'albums', ratingWeight: false }).split(',')[0], 'older');
+
+    // A mix: never the same track twice, at most two from one album.
+    data.rows = [0, 1, 2, 3, 4].map((i) => row(i, 'one' + i, 20, 900, same)).concat(row(5, 'other', 20, 900));
+    data.handles = data.rows.map((r) => r.title);
+    const picked = api.mix(data, { config: config({ mixSize: 15 }) }).names;
+    assert.strictEqual(new Set(picked).size, picked.length);
+    assert.strictEqual(picked.filter((name) => name !== 'other').length, 2);
+    assert.ok(picked.includes('other'));
+});
+
+test('Rewind periods have the right edges and compare with the same stretch before', () => {
+    const src = read('listening_rewind_panel.js');
+    const range = (id, y, m, d) => {
+        const Now = class extends Date { constructor(...args) { if (args.length) super(...args); else super(y, m - 1, d, 15); } };
+        const r = new Function('Date', 'index', 'MONTHS_SHORT', 'DAY_MS', ['startOfDay', 'addDays', 'periodRange']
+            .map((n) => functionSource(src, n)).join('\n') + 'return periodRange;')(Now, null, ['Jan', 'Feb', 'Mar'], 86400000)(id);
+        const day = (t) => { const x = new Date(t); return x.getFullYear() + '-' + (x.getMonth() + 1) + '-' + x.getDate(); };
+        return [r.from, r.to].concat(r.prev ? [r.prev.from, r.prev.to] : []).map(day).join(' ');
+    };
+    assert.strictEqual(range('last12', 2026, 12, 26), '2025-12-27 2026-12-27 2024-12-27 2025-12-27');
+    assert.strictEqual(range('thisMonth', 2026, 3, 31), '2026-3-1 2026-4-1 2026-2-1 2026-3-1', 'February is not run past its end');
+    assert.strictEqual(range('lastMonth', 2026, 1, 5), '2025-12-1 2026-1-1 2025-11-1 2025-12-1');
+    assert.strictEqual(range('y2025', 2026, 5, 5), '2025-1-1 2026-1-1 2024-1-1 2025-1-1');
+    assert.strictEqual(range('y2026', 2026, 1, 10), '2026-1-1 2026-1-11 2025-1-1 2025-1-11');
+});
+
+test('Last.fm charts read further pages until the list is full, the pages end or the depth is reached', () => {
+    // Every page holds `mine` tracks of the current artist among pageSize; returns the pages asked for and the rows.
+    const run = (mine, depth, totalPages, lastPageItems) => {
+        const asked = [];
+        let rows = null;
+        const next = loadFunctions('lastfm_charts_panel.js', ['arrOf', 'userPageItemLimit', 'pushUserTrackRows', 'continueUserFetch'],
+            '(ctx, json) => { pushUserTrackRows(ctx, json); continueUserFetch(ctx, json, "m"); }',
+            ['opt_user_depth', 'opt_row_limit', 'opt_username', 'opt_period', 'currentArtist', 'artistFromObject', 'sameArtist', 'abbreviateNumber', 'requestLastfm', 'finishSection'],
+            [depth, 5, 'u', 'p', 'me', (a) => a, (a, b) => a === b, String, (ctx, method, query) => asked.push(query.page), (section, r) => { rows = r.length; }]);
+        const ctx = { kind: 'myTracksPage', page: 1, pageSize: 10, rows: [], section: 's' };
+        for (let i = 0; i < 20 && rows === null; i++) {
+            const size = ctx.page === totalPages && lastPageItems ? lastPageItems : 10;
+            next(ctx, { toptracks: { '@attr': { totalPages: String(totalPages) },
+                track: Array.from({ length: size }, (v, n) => ({ name: 't' + n, artist: n < mine ? 'me' : 'other', playcount: 1, url: 'u' })) } });
+        }
+        return [asked.join(), rows];
+    };
+    assert.deepStrictEqual(run(2, 1000, 9), ['2,3', 5], 'stops when full');
+    assert.deepStrictEqual(run(1, 1000, 3), ['2,3', 3], 'stops at the last page');
+    assert.deepStrictEqual(run(1, 25, 9), ['2,3', 3], 'stops at the depth, part of a page included');
+    assert.deepStrictEqual(run(1, 1000, 0, 0), ['2,3,4,5', 5], 'without a page count');
+});
+
+test('Live shows: a busy server is asked again, a refused key or a used-up limit ends the check, anything else skips the artist', () => {
+    const run = (status, retries, errors) => {
+        const log = [];
+        loadFunctions('live_shows_panel.js', ['handleRequestFailure'], 'handleRequestFailure',
+            ['generation', 'SerialRequestQueue', 'MAX_TRANSIENT_RETRIES', 'consecutiveTransientErrors', 'RETRY_BASE_MS', 'RETRY_MAX_DELAY_MS', 'RETRY_JITTER_MS',
+                'CIRCUIT_BREAKER_FAILURES', 'CIRCUIT_BREAKER_COOLDOWN_MS', 'requests', 'setNetworkDebug', 'currentSourceDef', 'credentialLabel', 'window',
+                'abortSweep', 'finishArtist', 'debugSnippet', 'statusText', 'statusIsError'],
+            [1, { isTransient: (s) => [0, 429, 503].includes(s), retryDelay: () => 2000 }, 4, errors || 0, 0, 0, 0, 3, 30000,
+                { block: (ms) => log.push('wait ' + ms), retry: () => log.push('retry') }, () => { }, () => ({ label: 'T' }), () => 'key', { Repaint() { } },
+                () => log.push('stop'), (ctx, shows, id, ok, error) => log.push('skip ' + error), (text) => text, '', false])({ generation: 1, retries }, status, '');
+        return log.join();
+    };
+    assert.strictEqual(run(503, 0), 'wait 2000,retry');
+    assert.strictEqual(run(503, 0, 2), 'wait 30000,retry', 'the third failure in a row waits longer');
+    assert.strictEqual(run(503, 4), 'skip HTTP 503');
+    assert.strictEqual(run(429, 4), 'stop');
+    assert.strictEqual(run(401, 0), 'stop');
+    assert.strictEqual(run(404, 0), 'skip HTTP 404');
+});
+
 // Accepts any call or property, for the parts of a panel a test does not look at.
 const anything = () => new Proxy(function () { }, {
     get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()

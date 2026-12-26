@@ -1087,7 +1087,6 @@ function layoutClassic() {
         if (showLove && loveSize > 0 && leftRoom >= loveSize) {
             loveBtn.setBounds(startX - ENGAGEMENT_GAP - loveSize, loveY, loveSize, loveSize);
         } else {
-            showLove = false;
             hideButton(loveBtn);
         }
 
@@ -1103,7 +1102,6 @@ function layoutClassic() {
                 starGap: ratingGap
             };
         } else {
-            showRating = false;
             clearRatingRect();
         }
     } else {

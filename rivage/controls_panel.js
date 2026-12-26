@@ -1893,12 +1893,6 @@ function calculateVerticalLayout() {
         layout.mainW,
         px(UI.albumHeight)
     );
-    layout.information = makeRect(
-        layout.mainX,
-        layout.title.y,
-        layout.mainW,
-        layout.album.y + layout.album.h - layout.title.y
-    );
 
     layout.replayGainBadgeBase = calculateReplayGainBadge();
     arrangeTopStrip(true);
@@ -2687,10 +2681,6 @@ function on_mouse_mbtn_up(x, y) {
         if (seekbarWidget.mode === "volume") stopSeekbarTickTimer();
         else startSeekbarTickTimer();
         window.Repaint(true);
-        return true;
-    }
-    if (buttonMap.menu && buttonMap.menu.contains(x, y)) {
-        openSelectedProperties();
         return true;
     }
     return false;

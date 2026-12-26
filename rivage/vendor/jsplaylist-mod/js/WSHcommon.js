@@ -222,13 +222,6 @@ function getBlue(color) {
 	return (color & 0xff);
 };
 
-function negative(colour) {
-	var R = getRed(colour);
-	var G = getGreen(colour);
-	var B = getBlue(colour);
-	return RGB(Math.abs(R - 255), Math.abs(G - 255), Math.abs(B - 255));
-};
-
 function toRGB(d) { // convert back to RGB values
 	var d = d - 0xff000000;
 	var r = d >> 16;
@@ -267,17 +260,6 @@ function draw_glass_reflect(w, h) {
 	return glass_img;
 };
 
-function num(strg, nb) {
-	var i;
-	var str = strg.toString();
-	var k = nb - str.length;
-	if (k > 0) {
-		for (i = 0; i < k; i++) {
-			str = "0" + str;
-		};
-	};
-	return str.toString();
-};
 function TrackType(trkpath) {
 	var taggable;
 	var type;
@@ -467,45 +449,7 @@ String.prototype.repeat = function (num) {
 	return new Array(g + 1).join(this);
 };
 
-function cloneObject(obj) {
-	var clone = {};
-	for (var i in obj) {
-		if (typeof(obj[i]) == "object" && obj[i] != null)
-			clone[i] = cloneObject(obj[i]);
-		else
-			clone[i] = obj[i];
-	};
-	return clone;
-};
-
 // --- UIHacks
-
-MainMenuState = {
-	Show: 0,
-	Hide: 1,
-	Auto: 2
-};
-
-FrameStyle = {
-	Default: 0,
-	SmallCaption: 1,
-	NoCaption: 2,
-	NoBorder: 3
-};
-
-MoveStyle = {
-	Default: 0,
-	Middle: 1,
-	Left: 2,
-	Both: 3
-};
-
-AeroEffect = {
-	Default: 0,
-	Disabled: 1,
-	GlassFrame: 2,
-	SheetOfGlass: 3
-};
 
 WindowState = {
 	Normal: 0,

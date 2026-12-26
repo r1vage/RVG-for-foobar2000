@@ -4,57 +4,36 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Playlist** is faster while music plays, while scrolling and with very large playlists.
+- **Quick switcher, Track info, Lyrics, Rewind and Rediscover** are lighter in large libraries.
+- **Mini Player** can be opened from a maximized window, and maximizes it again when you go back.
+
 ### Fixed
 
-- Panels from other components, such as Atlas, stayed solid in the main tabs even when set to a transparent background. They now show the artwork behind them, also right after foobar2000 starts.
-- **Playlist:** a star or heart changes only when you click it. Before, ending a drag or a selection over one could change the rating or love the track, and double-clicking a star set the rating and then cleared it.
-- **Playlist:** dragging one playlist onto another could delete the other one, and the X could remove the wrong playlist.
-- **Playlist:** turning off "Maintain play-history playlist" or "Maintain Media Library playlist", or importing settings with them off, no longer deletes the playlist.
-- **Playlist:** sorting by group can be undone, and importing settings no longer re-sorts the open playlist when its grouping stays the same.
-- **Playlist:** pressing Esc while dragging tracks onto another playlist now cancels it.
-- **Playlist:** Cut in the right-click menu no longer removes the tracks if they could not be copied.
-- **Playlist:** with "Write playback statistics to file tags" on, the play count went back to 1 from the second play on. It keeps counting now.
-- **Lyrics:** "Save lyrics now" could write the previous track's lyrics to a track that has none.
-- **Lyrics:** long lyrics already saved in a track's tags could be missed and replaced with ones from the internet.
-- **Lyrics:** lyrics for a longer or shorter version of the song, such as a live take, are no longer picked automatically.
-- **MusicBrainz tagger:** clicking a second release while the first was still loading could bring the first one back. The question before writing now also names the release.
-- **MusicBrainz tagger:** files without track numbers are matched in the right order (1, 2, 10 instead of 1, 10, 2).
-- **MusicBrainz tagger:** files whose tags cannot be read are left alone, so undo can no longer empty them.
-- **Backup & Restore:** importing no longer re-applies settings that are already the same, changes the wrong playlist column, or switches the accent colour to custom. The bottom bar keeps the panels from the file.
-- **Backup & Restore:** the warning that the file holds your API keys and tokens now comes before it is saved.
-- **Compact Queue:** moving a track could put a different song in the queue if its playlist had been edited since.
-- **Compact Queue:** dropped files could get lost when they took more than a few seconds to load, when the queue changed meanwhile, or when a second Compact Queue was open. Dropping also works with the recovery playlist turned off.
-- **Rediscover:** if its settings file cannot be read, a copy is kept instead of losing your hidden items. Playing a mix no longer fails when the library cannot be read.
-- **Playlist:** the list was empty after a restart with group headers off and groups set to start collapsed.
-- **Playlist:** the apostrophe key (Э on a Russian keyboard) no longer closes the search or the rename box.
-- **Playlist:** in a Rating column too narrow for five stars, a click now sets the star you clicked.
-- **Player:** double-clicking Next skips two tracks, and double-clicking a star no longer sets the rating and clears it again. Stars and links react only when the click started on them.
-- **Custom Buttons:** the button background and border settings work again, and the Hate button shows when a track is hated.
-- **Last.fm:** "Refresh Last.fm data" now also refreshes the charts and lists, and they no longer stay the same until a restart.
-- **Last.fm:** numbers that could not be loaded show as a dash instead of 0.
-- **Last.fm charts:** a chart that failed to load is tried again on the next track. Albums or tracks with names like "Constructor" are counted correctly.
-- **ListenBrainz:** when MusicBrainz is busy, RVG waits and tries again, and the other panels wait too.
-- **Discography:** the previous artist's albums no longer stay on screen while a new artist is looked up, and a match by similar name is no longer remembered for good.
-- **Album art:** when showing the selected track, stopping playback no longer leaves the wrong cover.
-- **Playlist:** faster while music plays, while scrolling and with very large playlists, most of all with the blurred artwork background. Covers are no longer loaded again each time you switch playlists or add tracks.
-- **Live shows and Rediscover:** adding many files to the library no longer makes them start over again and again. "Refresh everything" in Live shows now carries on after a library change.
-- **Rewind and Rediscover:** covers no longer use more and more memory as you scroll.
-- **Quick switcher:** searching for several words is faster in large libraries.
-- Changing the tags of many files at once no longer slows down Track info and Lyrics.
-- Cancelling a colour picker no longer switches the accent or a button to a custom colour.
-- **Playlist:** editing tags regroups the list and updates the search right away, without losing your place.
-- **Playlist:** a playlist can have a one-letter name in any alphabet, and files dropped on the cover column or the scrollbar are added at the end.
-- **Mini Player:** it can be opened while the foobar2000 window is maximized, and the window is maximized again when you go back.
-- **Spectrum:** the arrangements with bass in the centre or at the edges left out about half of the frequencies. They show all of them now.
-- **VU meter:** surround channels are named by their real speaker position.
-- **Track info:** clicking a date such as 1997-05-21 lists everything from that year, and clicking a file path with double spaces in it opens the folder.
-- **Live shows:** an error from Ticketmaster is no longer remembered as "no shows", and clearing the cache looks the shows up again.
-- **Rediscover:** tracks you play within 10 minutes of the last refresh are now picked up too, a little later.
-- **MusicBrainz tagger:** it no longer searches while its panel is hidden.
-- **Discography:** "Indexing the foobar2000 library..." no longer stays on screen after indexing has finished.
-- **Top bar:** the title and artist update when you edit the tags of the playing track.
-- Dragging the divider under the top bar or between the two sides no longer jumps at the start or sticks to the mouse.
-- A new ListenBrainz token works at once in the Last.fm panel, and the Health page checks again after you change an account.
+- **Playlist:** ratings and hearts change only when you click them.
+- **Playlist:** dragging, the X button or changing settings could delete the wrong playlist.
+- **Playlist:** play counts written to file tags went back to 1.
+- **Playlist:** the list could be empty after a restart with group headers off.
+- **Playlist:** editing tags updates the groups and the search right away.
+- **Playlist:** Cut no longer loses tracks, Esc cancels a drag, and sorting by group can be undone.
+- **Lyrics:** lyrics could be saved to the wrong track, or picked for a different version of the song.
+- **MusicBrainz tagger:** files without track numbers could be matched in the wrong order, and undo could empty tags.
+- **Backup & Restore:** importing no longer changes settings it should leave alone.
+- **Compact Queue:** moving or dropping tracks could queue the wrong song or lose files.
+- **Player:** double-clicking Next skips two tracks, and stars no longer clear themselves.
+- **Custom Buttons:** the background and border settings work again.
+- **Last.fm and ListenBrainz:** refreshing also updates charts and lists, and failed ones are tried again.
+- **Discography:** the previous artist's albums no longer stay on screen.
+- **Live shows:** a Ticketmaster error is no longer remembered as "no shows".
+- **Rediscover:** hidden items are no longer lost when the settings file cannot be read.
+- **Track info:** clicking a date lists everything from that year.
+- **Spectrum:** the layouts with bass in the centre or at the edges left out half of the frequencies.
+- **VU meter:** surround channels have the right names.
+- **Top bar:** the title updates when you edit the playing track's tags.
+- Atlas and other third-party panels show the artwork background in the main tabs.
+- Cancelling a colour picker no longer changes the colour, and dividers no longer jump or stick when dragged.
 
 ## [1.2.0] - 2026-12-22
 

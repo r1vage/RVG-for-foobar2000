@@ -110,10 +110,6 @@ if (typeof TrackContext === 'undefined') {
         }
 
         // Source identity, not merely playback-event eligibility.
-        function usesNowPlaying(overrideMode) {
-            return resolve(overrideMode).isNowPlaying;
-        }
-
         function followsSelection(overrideMode) {
             var mode = effectiveMode(overrideMode);
             if (mode === MODE_SELECTION) return true;
@@ -128,13 +124,6 @@ if (typeof TrackContext === 'undefined') {
                 }
             } catch (e) { }
             return fallback;
-        }
-
-        function modeLabel(mode) {
-            mode = normaliseMode(mode);
-            if (mode === MODE_NOW_PLAYING) return copyLabel('nowPlayingOnly', 'Now playing only');
-            if (mode === MODE_SELECTION) return copyLabel('selectedTrackOtherwiseNowPlaying', 'Selected track, otherwise now playing');
-            return copyLabel('nowPlayingOtherwiseSelectedTrack', 'Now playing, otherwise selected track');
         }
 
         function getSchemaEntries() {
@@ -192,11 +181,9 @@ if (typeof TrackContext === 'undefined') {
             settings: settings,
             normaliseOverride: normaliseOverride,
             effectiveMode: effectiveMode,
-            modeLabel: modeLabel,
             resolve: resolve,
             getHandle: getHandle,
             followsPlayback: followsPlayback,
-            usesNowPlaying: usesNowPlaying,
             followsSelection: followsSelection,
             getSchemaEntries: getSchemaEntries,
             getOverrideChoices: getOverrideChoices,

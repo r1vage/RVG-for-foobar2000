@@ -84,12 +84,6 @@ var RivageLibraryResolver = (typeof RivageLibraryResolver !== 'undefined') ? Riv
         return { strict: strict, loose: loose };
     }
 
-    // Back-compatible flat view: strict queries first, then loose fallbacks.
-    function buildQueries(descriptor) {
-        var plan = buildQueryPlan(descriptor);
-        return plan.strict.concat(plan.loose);
-    }
-
     function listToArray(list) {
         var handles = [];
         var converted;
@@ -199,7 +193,6 @@ var RivageLibraryResolver = (typeof RivageLibraryResolver !== 'undefined') ? Riv
     }
 
     return {
-        buildQueries: buildQueries,
         buildQueryPlan: buildQueryPlan,
         resolve: resolve,
         escapeQuery: escapeQuery,

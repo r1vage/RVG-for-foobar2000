@@ -33,13 +33,6 @@ oGroup = function (index, start, count, total_time_length, focusedTrackId, iscol
 
 	this.totalPreviousRows = 0;
 
-	this.collapse = function () {
-		this.collapse = true;
-	};
-
-	this.expand = function () {
-		this.collapse = false;
-	};
 };
 
 oItem = function (playlist, row_index, type, handle, track_index, group_index, track_index_in_group, heightInRow, groupRowDelta, obj, empty_row_index) {
@@ -1243,35 +1236,8 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						p.list.selEndId = this.track_index;
 					} else { // group header
 						if (this.track_index > 0) {
-							if (y > p.list.selY) {
-								if (p.list.selStartId <= p.list.selEndId) {
-									if (this.track_index == this.track_index + 1) {
-										p.list.selEndId = this.track_index - 0;
-									} else {
-										p.list.selEndId = this.track_index - 1;
-									};
-								} else {
-									if (this.track_index == this.track_index + 1) {
-										p.list.selEndId = this.track_index - 1;
-									} else {
-										p.list.selEndId = this.track_index - 0;
-									};
-								};
-							} else {
-								if (p.list.selStartId < p.list.selEndId) {
-									if (this.track_index == this.track_index + 1) {
-										p.list.selEndId = this.track_index - 0;
-									} else {
-										p.list.selEndId = this.track_index - 1;
-									};
-								} else {
-									if (this.track_index == this.track_index + 1) {
-										p.list.selEndId = this.track_index - 1;
-									} else {
-										p.list.selEndId = this.track_index - 0;
-									};
-								};
-							};
+							var downwards = y > p.list.selY ? p.list.selStartId <= p.list.selEndId : p.list.selStartId < p.list.selEndId;
+							p.list.selEndId = downwards ? this.track_index - 1 : this.track_index;
 						};
 					};
 
@@ -1715,19 +1681,15 @@ oList = function (object_name, playlist) {
 
 	this.getTotalRows = function () {
 		var ct = 0;
-		var cv = 0;
 		var fin = this.groups.length;
 		for (var i = 0; i < fin; i++) {
 			this.groups[i].totalPreviousRows += ct;
-			this.groups[i].totalPreviousTracks += cv;
 			if (this.groups[i].collapsed) {
 				ct += cGroup.collapsed_height;
 			} else {
 				ct += this.groups[i].count + cGroup.expanded_height;
 				ct += this.groups[i].rowsToAdd;
 			};
-			cv += this.groups[i].count;
-			cv += this.groups[i].rowsToAdd;
 		};
 		return ct;
 	};
@@ -2155,11 +2117,6 @@ oList = function (object_name, playlist) {
 		this.setItems(false);
 	};
 
-	this.showFocusedItem = function () {
-		this.setItems(true);
-		full_repaint();
-	};
-
 	this.getStartOffsetFromFocusId = function () {
 		var mid = Math.floor(this.totalRowToLoad / 2) - 1;
 		if (plman.PlaylistItemCount(this.playlist) > 0) {
@@ -2412,13 +2369,6 @@ oList = function (object_name, playlist) {
 				};
 			};
 		};
-	};
-
-	this.getOffsetFromCursorPos = function () {
-		var r = (this.cursorPos / this.h);
-		this.offset = Math.round(r * this.totalRows);
-		if (this.offset < 0)
-			this.offset = 0;
 	};
 
 	this.isFocusedItemVisible = function () {
@@ -2801,15 +2751,6 @@ oList = function (object_name, playlist) {
 				};
 			};
 		};
-	};
-
-	// Quick search lives in main.js (qs_* functions)
-	// (substring match over a precomputed haystack, cycling match list, F3 for next).
-	// This shim keeps the old call site name working.
-	this.incrementalSearch = function () {
-		rebuild_incremental_matches();
-		focus_incremental_match(false);
-		return true;
 	};
 
 	this.contextMenu = function (x, y, id, row_id) {

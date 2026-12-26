@@ -30,8 +30,6 @@ var DT_SINGLELINE = 0x00000020;
 var DT_NOPREFIX = 0x00000800;
 var DT_END_ELLIPSIS = 0x00008000;
 
-var FontTypeCUI = { items: 0 };
-var FontTypeDUI = { defaults: 0 };
 var SMOOTHING_MODE_DEFAULT = 0;
 var SMOOTHING_MODE_ANTIALIAS = 4;
 
