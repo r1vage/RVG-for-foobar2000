@@ -58,11 +58,16 @@ if (typeof RivageRediscover === 'undefined') {
             return out;
         }
 
+        // Set while the file on disk could not be read, so writeConfig keeps a copy of it.
+        var configUnreadable = false;
+
         function readConfig() {
             var parsed = null;
+            configUnreadable = false;
             try {
                 if (utils.IsFile(CONFIG_FILE)) parsed = JSON.parse(utils.ReadTextFile(CONFIG_FILE, 65001) || '{}');
             } catch (e) {
+                configUnreadable = true;
                 reportFailure('config/rediscover.json could not be read', e);
             }
             parsed = parsed || {};
@@ -79,6 +84,12 @@ if (typeof RivageRediscover === 'undefined') {
         function writeConfig(config) {
             try {
                 utils.CreateFolder(CONFIG_DIRECTORY);
+                if (configUnreadable) {
+                    if (utils.CopyFile(CONFIG_FILE, CONFIG_DIRECTORY + 'rediscover-unreadable.json', true) === false) {
+                        throw new Error('the unreadable file could not be copied first');
+                    }
+                    configUnreadable = false;
+                }
                 var text = JSON.stringify({ settings: normaliseSettings(config.settings), excluded: config.excluded || {} }, null, 1);
                 if (utils.WriteTextFile(CONFIG_FILE, text, false) === false) throw new Error('WriteTextFile returned false');
                 return true;
@@ -327,6 +338,10 @@ if (typeof RivageRediscover === 'undefined') {
         // For the Quick switcher: scan (cached), build a mix and play it.
         function playMix() {
             var data = scan(false);
+            if (!data) {
+                try { fb.ShowPopupMessage('The library or its play statistics could not be read. See the Console for details.', 'Rediscover'); } catch (e) { }
+                return false;
+            }
             var handles = mix(data);
             if (!handles.Count) {
                 try {

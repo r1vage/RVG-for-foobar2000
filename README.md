@@ -71,7 +71,7 @@ Open **RVG Settings › Global settings** for the settings that affect several p
 - **UI scale:** Follow Windows DPI (default), **Ignore Windows DPI (100%)**, or a custom percentage between 50 and 300 applied to every RVG panel. Windows reports its DPI to foobar2000 only at startup, so a change here takes effect after foobar2000 is restarted. It scales panel layout and all RVG text, including text that takes its font from foobar2000; the size you set for those fonts is kept, just scaled.
 - **Health:** what RVG needs and whether it is installed — components, JSplitter version, fonts and the Last.fm account — each with what uses it and a **Get** button for anything missing. Opens by itself on the first start if something is missing; also on the Quick switcher as **Run health check**.
 - **Low-power mode:** for slower machines. Artwork Mica paints as the plain artwork palette, Spectrum, VU meter and Lyrics animation are capped at 20 fps, and scrolling titles stay still. Your own settings are untouched and return when it is switched off. Also on the Quick switcher as **Toggle low-power mode**.
-- **Backup & Restore:** export/import RVG settings as JSON.
+- **Backup & Restore:** export/import RVG settings as JSON. Bottom bar presets and panel widths, and playlist columns are not included.
 - **Storage:** size of each panel's disk cache, with a Clear button per cache.
 
 ### Theme and accent switching

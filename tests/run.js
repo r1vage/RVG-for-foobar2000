@@ -781,27 +781,190 @@ test('a long MusicBrainz back-off in another panel is reported instead of loadin
     assert.match(lb.results[0].message, /busy/);
 });
 
+// Accepts any call or property, for the parts of a panel a test does not look at.
+const anything = () => new Proxy(function () { }, {
+    get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()
+});
+
 // ---- File saves ----
 
 test('a settings export that could not be written never says it is complete', () => {
     const run = (written) => {
         const titles = [];
         loadFunctions('settings_panel.js', ['doExportSettings'], 'doExportSettings',
-            ['collectLiveSettingsPanels', 'buildExportPayload', 'timestampForFilename', 'countExportedSettings', 'showInfoDialog', 'fb', 'utils'],
+            ['collectLiveSettingsPanels', 'buildExportPayload', 'timestampForFilename', 'countExportedSettings', 'showInfoDialog', 'fb', 'utils', 'IDYES', 'MB_YESNO', 'MB_ICONWARNING'],
             [(cb) => cb([]), () => ({ panels: [{}] }), () => '', () => 1, (text, title) => titles.push(title), { ProfilePath: '' },
-                { FilePicker: () => 'x.json', WriteTextFile: () => written }])();
+                { MessageBox: () => 6, FilePicker: () => 'x.json', WriteTextFile: () => written }, 6, 4, 48])();
         return titles;
     };
     assert.deepStrictEqual(run(false), ['RVG Settings \u2014 Export']);
     assert.deepStrictEqual(run(true), ['RVG Settings \u2014 Export complete']);
 });
 
-// ---- Splitters ----
-
-// Accepts any call or property, for the parts of a panel a test does not look at.
-const anything = () => new Proxy(function () { }, {
-    get: (target, key) => key === Symbol.toPrimitive ? () => 0 : anything(), apply: () => anything()
+test('import sends only what differs, and a bottom bar preset before every slot', () => {
+    const sent = [];
+    const live = [
+        { panelId: 'p', settings: [{ id: 'same', value: 1 }, { id: 'other', value: 1 }, { id: 'column', value: 1, noExport: true }] },
+        { panelId: 'bar', settings: [{ id: 'slot1Content', value: 'A' }, { id: 'activePreset', value: 'x' }] }
+    ];
+    const run = (panels) => {
+        sent.length = 0;
+        return loadFunctions('settings_panel.js', ['applyImportedSettings'], 'applyImportedSettings',
+            ['SettingsRegistry', 'window', 'refreshSchemas', 'editGeneration', 'lastPanelsJson'],
+            [{ broadcastChange: (panel, id, value) => sent.push(id + '=' + value) }, { Repaint() { } }, () => { }, 0, ''])({ panels }, live);
+    };
+    // A row that is hidden right now has no live value, so it is sent.
+    assert.deepStrictEqual(run([{ panelId: 'p', settings: { same: 1, other: 2, column: 2, hidden: 3 } }, { panelId: 'gone', settings: { a: 1 } }]),
+        { settings: 3, panels: 1 });
+    assert.deepStrictEqual(sent, ['other=2', 'hidden=3']);
+    run([{ panelId: 'bar', settings: { slot1Content: 'A', activePreset: 'y' } }]);
+    assert.deepStrictEqual(sent, ['activePreset=y', 'slot1Content=A']);
+    run([{ panelId: 'bar', settings: { slot1Content: 'A', activePreset: 'x' } }]);
+    assert.deepStrictEqual(sent, []);
 });
+
+test('an imported accent colour does not switch the accent mode', () => {
+    const saved = {};
+    const settings = { accentPreset: 1, customAccent: 5 };
+    loadFunctions('controls_panel.js', ['commitSetting', 'applyMySetting'], 'applyMySetting',
+        ['settings', 'saveSetting', 'pendingVisibleWork', 'flushVisibleWork', 'queueVisibleWork', 'requestVisibleRepaint', 'layoutUi', 'window'],
+        [settings, (name, value) => { saved[name] = value; }, {}, anything(), anything(), anything(), anything(), anything()])('customAccent', 9);
+    assert.deepStrictEqual([saved, settings.accentPreset], [{ 'Custom accent': 9 }, 1]);
+});
+
+// ---- Rediscover ----
+
+test('an unreadable Rediscover settings file is copied before it is replaced', () => {
+    const run = (text, copyWorks) => {
+        const log = [];
+        const context = vm.createContext({
+            console: { log() { } }, include() { }, RivageFailure: { reporter: () => () => { } },
+            fb: { ProfilePath: '', ShowPopupMessage: (message) => log.push(message.slice(0, 11)), GetLibraryItems: () => { throw new Error('busy'); } },
+            PlaybackStatsSource: { fields: () => ({}) },
+            utils: {
+                IsFile: () => true, ReadTextFile: () => text, CreateFolder() { },
+                CopyFile: () => { log.push('copy'); return copyWorks; }, WriteTextFile: () => { log.push('write'); return true; }
+            }
+        });
+        vm.runInContext(read('shared/rediscover_score.js'), context);
+        const api = context.RivageRediscover;
+        const config = api.readConfig();
+        api.writeConfig(config);
+        return { log, api };
+    };
+    assert.deepStrictEqual(run('{"settings":{}}', true).log, ['write']);
+    assert.deepStrictEqual(run('{broken', true).log, ['copy', 'write']);
+    assert.deepStrictEqual(run('{broken', false).log, ['copy']);
+    // A library that cannot be read is reported, not a crash.
+    const { log, api } = run('{}', true);
+    assert.strictEqual(api.playMix(), false);
+    assert.deepStrictEqual(log, ['write', 'The library']);
+});
+
+// ---- Queue ----
+
+// Compact Queue against fake playlists and a fake playback queue. Tracks are plain strings.
+function compactQueue(queue, playlists, recovery) {
+    let timers = [], nextId = 1;
+    const handle = (name) => ({ Path: name, RawPath: name, SubSong: 0 });
+    class List extends Array { get Count() { return this.length; } }
+    const list = (items) => { const out = new List(); for (const item of items || []) out.push(item); return out; };
+    const state = { queue: queue.map((q) => ({ Handle: handle(q[0]), PlaylistIndex: q[1], PlaylistItemIndex: q[2] })) };
+    state.playlists = playlists.map((p) => ({ name: p.name, items: p.items.map(handle) }));
+    const plman = {
+        get PlaylistCount() { return state.playlists.length; },
+        GetPlaylistName: (i) => state.playlists[i].name, RenamePlaylist() { },
+        CreatePlaylist: (i, name) => { state.playlists.splice(i, 0, { name, items: [] }); },
+        RemovePlaylistSwitch: (i) => { state.playlists.splice(i, 1); },
+        GetPlaylistItems: (i) => list(state.playlists[i].items), PlaylistItemCount: (i) => state.playlists[i].items.length,
+        ClearPlaylist: (i) => { state.playlists[i].items = []; },
+        InsertPlaylistItems: (i, at, items) => { state.playlists[i].items.splice(at, 0, ...items); },
+        GetPlaybackQueueContents: () => state.queue.slice(), FlushPlaybackQueue: () => { state.queue = []; },
+        AddItemToPlaybackQueue: (h) => { state.queue.push({ Handle: h, PlaylistIndex: -1, PlaylistItemIndex: -1 }); },
+        AddPlaylistItemToPlaybackQueue: (p, i) => { state.queue.push({ Handle: state.playlists[p].items[i], PlaylistIndex: p, PlaylistItemIndex: i }); }
+    };
+    const context = vm.createContext({
+        console, include() { }, plman, FbMetadbHandleList: function (items) { return list(items); },
+        fb: { ProfilePath: '', TitleFormat: () => ({ EvalWithMetadb: (h) => h.Path }) },
+        window: Object.assign(Object.create({ DefineScript() { }, Repaint() { }, SetProperty() { }, SetCursor() { } }), {
+            Width: 200, Height: 200, IsVisible: true, Tooltip: anything(), CreateTooltip: () => anything(),
+            GetProperty: (key, fallback) => /Recovery enabled/.test(key) ? recovery : fallback,
+            SetTimeout: (fn, ms) => { timers.push({ id: nextId, fn, ms }); return nextId++; },
+            ClearTimeout: (id) => { timers = timers.filter((t) => t.id !== id); }
+        }),
+        gdi: anything(), utils: anything(), RivageUI: anything(), RivageScale: { dpi: () => 72 }, RivageBackdrop: anything(),
+        RivageFailure: { reporter: () => () => { } }, SharedAccentProtocol: anything(), SharedThemeProtocol: anything(),
+        VisiblePaintWork: anything(), MiniPlayerProtocol: anything(), QueuePeekProtocol: anything(), SHARED_ALBUM_ACCENT_UPDATE: ''
+    });
+    vm.runInContext(read('queue_manager.js').replace(/^\uFEFF/, ''), context);
+    // The parts that draw have no say in what is queued.
+    ['layout', 'layoutClearButton', 'rebuildRowLayouts', 'clampScroll', 'refreshPointerState', 'ensureSelectedVisible', 'setTooltip']
+        .forEach((name) => { context[name] = () => { }; });
+    context.dropInsertionIndex = () => 1;
+    const flush = () => { for (let n = 0; n < 20 && timers.some((t) => !t.ms); n++) { const due = timers.filter((t) => !t.ms); timers = timers.filter((t) => t.ms); due.forEach((t) => t.fn()); } };
+    flush();
+    const drop = () => { const action = { Effect: 1 }; context.on_drag_drop(action, 0, 0, 0); return action; };
+    return {
+        context, state, flush, drop,
+        arrive(action, names) {
+            state.playlists[action.Playlist].items.splice(action.Base, 0, ...names.map(handle));
+            context.on_playlist_items_added(action.Playlist);
+        },
+        expire: () => { const due = timers; timers = []; due.forEach((t) => t.fn()); },
+        queued: () => state.queue.map((q) => q.Handle.Path).join(' '),
+        recovery: () => { const p = state.playlists.find((x) => /Queue Recovery/.test(x.name)); return p && p.items.map((h) => h.Path).join(' '); }
+    };
+}
+
+test('reordering the queue keeps its songs after their playlist was edited', () => {
+    const q = compactQueue([['a', 0, 0], ['b', 0, 1]], [{ name: 'Mix', items: ['a', 'b', 'c'] }], true);
+    q.state.playlists[0].items.shift(); // a is gone, so b moved up and c is where b was
+    q.context.reorderQueueEntry(1, 0);
+    assert.strictEqual(q.queued(), 'b a');
+    const same = compactQueue([['a', 0, 0], ['b', 0, 1]], [{ name: 'Mix', items: ['a', 'b'] }], true);
+    same.context.reorderQueueEntry(1, 0);
+    assert.deepStrictEqual(same.state.queue.map((e) => e.PlaylistItemIndex), [1, 0], 'an unedited playlist keeps its positions');
+});
+
+test('dropped files join the queue even when it changes before they arrive', () => {
+    const q = compactQueue([['a', -1, -1], ['b', -1, -1]], [], true);
+    const action = q.drop();
+    q.state.queue.shift(); // a starts playing
+    q.context.on_playback_queue_changed(0);
+    q.context.on_playlists_changed();
+    q.flush();
+    q.arrive(action, ['x', 'y']);
+    q.flush();
+    assert.strictEqual(q.queued(), 'b x y');
+    assert.strictEqual(q.recovery(), 'b x y');
+});
+
+test('dropped files survive another Compact Queue panel resetting the playlist', () => {
+    const q = compactQueue([['a', -1, -1]], [], true);
+    const action = q.drop();
+    q.arrive(action, ['x']);
+    q.state.playlists[action.Playlist].items.length = 1;
+    q.context.on_playlist_items_removed(action.Playlist, 1);
+    q.flush();
+    assert.strictEqual(q.queued(), 'a x');
+});
+
+test('files can be dropped with the recovery playlist off, and none is left behind', () => {
+    const q = compactQueue([['a', -1, -1]], [], false);
+    const action = q.drop();
+    q.context.on_playlists_changed();
+    q.flush();
+    q.arrive(action, ['x']);
+    q.flush();
+    assert.strictEqual(q.queued(), 'a x');
+    assert.strictEqual(q.recovery(), undefined);
+    q.drop(); // nothing playable ever arrives
+    q.expire();
+    assert.strictEqual(q.recovery(), undefined);
+    assert.strictEqual(q.queued(), 'a x');
+});
+
+// ---- Splitters ----
 
 test('the body, middle and bottom splitters load, retry a missing panel and fill their area', () => {
     ['body_splitter', 'middle_splitter', 'bottom_horizontal_splitter'].forEach((name) => {

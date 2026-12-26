@@ -294,7 +294,9 @@ function applyMySetting(settingId, value) {
         break;
     }
     case "customAccent":
-        changed = commitCustomAccent(Number(value));
+        // The colour alone: an import sends it whatever the accent mode is.
+        if (!Number.isFinite(Number(value))) return;
+        changed = commitSetting("customAccent", "Custom accent", Number(value));
         if (!changed) return;
         pendingVisibleWork.theme = true;
         break;

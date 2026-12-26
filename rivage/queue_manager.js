@@ -183,7 +183,8 @@ var PROPERTY_RECOVERY_ENABLED = PROPERTY_PREFIX + 'Recovery enabled';
 var PROPERTY_RECOVERY_MIGRATED = PROPERTY_PREFIX + 'Recovery playlist migration complete';
 var PROPERTY_RECOVERY_SYNC_PENDING = PROPERTY_PREFIX + 'Recovery sync pending';
 var RECOVERY_MARKER_PREFIX = ' [Rivage Queue Recovery:';
-var EXTERNAL_DROP_TIMEOUT_MS = 5000;
+// Large folders take a while to be read before their tracks arrive.
+var EXTERNAL_DROP_TIMEOUT_MS = 120000;
 var RESTORE_FAILED = -1;
 var RESTORE_NONE = 0;
 var RESTORE_OK = 1;
@@ -468,31 +469,40 @@ function queueHandleList(entries) {
     return new FbMetadbHandleList(handles);
 }
 
-function addQueueEntry(entry, allowHandleFallback) {
-    var playlistBacked = entry && entry.playlistIndex >= 0 && entry.playlistItemIndex >= 0;
+// Whether the entry's track is still where its playlist position says; the playlist
+// may have been edited since. `playlists` caches what one queue write has read.
+function queueEntryIsInPlace(entry, playlists) {
+    var items;
+    if (entry.playlistIndex < 0 || entry.playlistItemIndex < 0) return false;
+    if (!playlists[entry.playlistIndex]) playlists[entry.playlistIndex] = getPlaylistItemsSafe(entry.playlistIndex);
+    items = playlists[entry.playlistIndex];
+    return !!items && entry.playlistItemIndex < items.Count && sameMetadbHandle(items[entry.playlistItemIndex], entry.handle);
+}
+
+function addQueueEntry(entry, playlists) {
     if (!entry || !entry.handle) throw new Error('Playback queue entry has no handle');
-    if (playlistBacked && typeof plman.AddPlaylistItemToPlaybackQueue === 'function') {
+    if (typeof plman.AddPlaylistItemToPlaybackQueue === 'function' && queueEntryIsInPlace(entry, playlists)) {
         try {
             plman.AddPlaylistItemToPlaybackQueue(entry.playlistIndex, entry.playlistItemIndex);
             return;
-        } catch (e) {
-            if (!allowHandleFallback) throw e;
-        }
+        } catch (e) { }
     }
     plman.AddItemToPlaybackQueue(entry.handle);
 }
 
-function writeQueueEntries(entries, allowHandleFallback) {
+function writeQueueEntries(entries) {
+    var playlists = {};
     var i;
-    for (i = 0; i < entries.length; i++) addQueueEntry(entries[i], allowHandleFallback);
+    for (i = 0; i < entries.length; i++) addQueueEntry(entries[i], playlists);
 }
 
 function restorePlaybackQueueSnapshot(entries) {
     var success = true;
+    var playlists = {};
     var i;
     try { plman.FlushPlaybackQueue(); } catch (e) { return false; }
     for (i = 0; i < entries.length; i++) {
-        try { addQueueEntry(entries[i], true); } catch (e2) { success = false; }
+        try { addQueueEntry(entries[i], playlists); } catch (e2) { success = false; }
     }
     return success;
 }
@@ -504,7 +514,7 @@ function replacePlaybackQueue(entries, rollbackEntries) {
     try {
         plman.FlushPlaybackQueue();
         rewriteStarted = true;
-        writeQueueEntries(entries, true);
+        writeQueueEntries(entries);
         success = true;
     } catch (e) {
         if (rewriteStarted) restorePlaybackQueueSnapshot(rollbackEntries || []);
@@ -530,6 +540,11 @@ function syncRecoveryPlaylist(entries) {
     var playlistIndex;
     var success;
     if (!initialised) return false;
+    // Dropped files are still on their way into the playlist; it is synced once they arrive.
+    if (pendingExternalDrop) {
+        setRecoverySyncPending(true);
+        return false;
+    }
     playlistIndex = recoveryPlaylistIndex(true);
     if (playlistIndex < 0) {
         setRecoverySyncPending(true);
@@ -628,16 +643,14 @@ function cancelExternalDropExpiryTimer() {
     }
 }
 
-function cancelPendingExternalDrop(restoreSnapshot) {
+function cancelPendingExternalDrop(resync) {
     var pending = pendingExternalDrop;
-    var restored = false;
     cancelExternalDropImportTimer();
     cancelExternalDropExpiryTimer();
     pendingExternalDrop = null;
-    if (restoreSnapshot && pending && pending.recoverySnapshot && pending.playlistIndex >= 0) {
-        restored = replaceRecoveryPlaylistHandles(pending.playlistIndex, pending.recoverySnapshot);
-        setRecoverySyncPending(!restored);
-    }
+    if (!pending) return;
+    if (pending.temporary) deleteOwnedRecoveryPlaylistNow();
+    else if (resync) syncRecoveryPlaylist(readQueue());
 }
 
 function expireExternalDrop(generation) {
@@ -654,16 +667,10 @@ function finishExternalDrop(generation) {
     var i;
     var entry;
     var target;
-    var recoverySnapshot;
 
     externalDropImportTimer = null;
     if (!pending || pending.generation !== generation) return;
-    try { staged = plman.GetPlaylistItems(pending.playlistIndex); } catch (e) { staged = null; }
-    if (!staged || staged.Count <= pending.base) {
-        cancelPendingExternalDrop(true);
-        return;
-    }
-
+    staged = pending.staged;
     for (i = pending.base; i < staged.Count; i++) {
         entry = queueEntryFromHandle(staged[i]);
         if (entry) added.push(entry);
@@ -673,14 +680,11 @@ function finishExternalDrop(generation) {
         return;
     }
 
-    recoverySnapshot = pending.recoverySnapshot;
-    entries = queueEntries.slice(0);
+    entries = readQueue();
     target = Math.max(0, Math.min(entries.length, pending.insertionIndex));
     for (i = 0; i < added.length; i++) entries.splice(target + i, 0, added[i]);
     cancelPendingExternalDrop(false);
-    if (!rewriteQueue(entries, target)) {
-        setRecoverySyncPending(!replaceRecoveryPlaylistHandles(pending.playlistIndex, recoverySnapshot));
-    }
+    if (!rewriteQueue(entries, target)) syncRecoveryPlaylist();
 }
 
 function scheduleExternalDropImport() {
@@ -1489,33 +1493,43 @@ function on_drag_drop(action, x, y, mask) {
     var playlistIndex;
     var base;
     var insertion;
-    var snapshot;
+    var temporary;
     var generation;
+
+    function refuse() {
+        if (temporary) deleteOwnedRecoveryPlaylistNow();
+        action.Effect = DROPEFFECT_NONE;
+    }
 
     externalDragActive = false;
     dragTargetIndex = -1;
     if (!action) return;
 
     // The managed recovery playlist doubles as the host drop target. Establish
-    // an exact queue snapshot first so a failed/abandoned drop can be rolled back.
+    // an exact queue copy first, so whatever lands after it is what was dropped.
     cancelPendingExternalDrop(true);
     cancelQueueRefreshTimer();
     refreshQueue();
     insertion = dropInsertionIndex(y);
+    // With the recovery playlist off, the files still need one to land in.
+    temporary = !recoveryEnabled && findOwnedRecoveryPlaylist() < 0;
+    if (temporary) {
+        try { plman.CreatePlaylist(plman.PlaylistCount, managedRecoveryPlaylistName()); }
+        catch (e) { reportFailure('a playlist for the dropped files could not be created', e); }
+    }
     if (!syncRecoveryPlaylist()) {
-        action.Effect = DROPEFFECT_NONE;
+        refuse();
         return;
     }
     playlistIndex = recoveryPlaylistIndex(false);
-    snapshot = queueHandleList(queueEntries);
     if (playlistIndex < 0) {
-        action.Effect = DROPEFFECT_NONE;
+        refuse();
         return;
     }
 
-    try { base = plman.PlaylistItemCount(playlistIndex); } catch (e) { base = -1; }
-    if (base < 0 || base !== snapshot.Count) {
-        action.Effect = DROPEFFECT_NONE;
+    try { base = plman.PlaylistItemCount(playlistIndex); } catch (e3) { base = -1; }
+    if (base < 0 || base !== queueEntries.length) {
+        refuse();
         return;
     }
 
@@ -1525,7 +1539,8 @@ function on_drag_drop(action, x, y, mask) {
         playlistIndex: playlistIndex,
         base: base,
         insertionIndex: insertion,
-        recoverySnapshot: cloneHandleList(snapshot)
+        temporary: temporary,
+        staged: null
     };
     setRecoverySyncPending(true);
     externalDropExpiryTimer = window.SetTimeout(function () {
@@ -1540,9 +1555,16 @@ function on_drag_drop(action, x, y, mask) {
 }
 
 function on_playlist_items_added(playlistIndex) {
+    var staged;
     if (internalRecoveryWrite) return;
     if (pendingExternalDrop && Number(playlistIndex) === Number(pendingExternalDrop.playlistIndex)) {
-        scheduleExternalDropImport();
+        // Read now: another Compact Queue panel may reset this playlist before the import runs.
+        staged = getPlaylistItemsSafe(playlistIndex);
+        // Not larger: a late callback from our own sync before the drop.
+        if (staged && staged.Count > pendingExternalDrop.base) {
+            pendingExternalDrop.staged = staged;
+            scheduleExternalDropImport();
+        }
         return;
     }
     if (isOwnedRecoveryPlaylistIndex(playlistIndex)) {
@@ -1554,7 +1576,8 @@ function on_playlist_items_added(playlistIndex) {
 function on_playlist_items_removed(playlistIndex, newCount) {
     if (internalRecoveryWrite) return;
     if (isOwnedRecoveryPlaylistIndex(playlistIndex)) {
-        if (pendingExternalDrop) cancelPendingExternalDrop(false);
+        if (pendingExternalDrop && !pendingExternalDrop.staged &&
+            plman.PlaylistItemCount(playlistIndex) < pendingExternalDrop.base) cancelPendingExternalDrop(false);
         setRecoverySyncPending(true);
         scheduleRecoveryResync();
     }
@@ -1563,7 +1586,7 @@ function on_playlist_items_removed(playlistIndex, newCount) {
 function on_playlist_items_reordered(playlistIndex) {
     if (internalRecoveryWrite) return;
     if (isOwnedRecoveryPlaylistIndex(playlistIndex)) {
-        if (pendingExternalDrop) cancelPendingExternalDrop(false);
+        if (pendingExternalDrop && !pendingExternalDrop.staged) cancelPendingExternalDrop(false);
         setRecoverySyncPending(true);
         scheduleRecoveryResync();
     }
@@ -1571,7 +1594,7 @@ function on_playlist_items_reordered(playlistIndex) {
 
 function on_playlists_changed() {
     if (!initialised || unloading) return;
-    if (pendingExternalDrop) cancelPendingExternalDrop(false);
+    if (pendingExternalDrop && !isOwnedRecoveryPlaylistIndex(pendingExternalDrop.playlistIndex)) cancelPendingExternalDrop(false);
     setRecoverySyncPending(true);
     scheduleRecoveryResync();
 }
@@ -1596,7 +1619,6 @@ function on_colours_changed() {
 function on_playback_queue_changed(origin) {
     if (internalQueueWrite || unloading) return;
     cancelInternalDrag();
-    if (pendingExternalDrop) cancelPendingExternalDrop(false);
     clearPressed = false;
     hoveredRow = -1;
     clearHovered = false;

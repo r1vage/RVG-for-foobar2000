@@ -20,6 +20,11 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 - **MusicBrainz tagger:** clicking a second release while the first was still loading could bring the first one back. The question before writing now also names the release.
 - **MusicBrainz tagger:** files without track numbers are matched in the right order (1, 2, 10 instead of 1, 10, 2).
 - **MusicBrainz tagger:** files whose tags cannot be read are left alone, so undo can no longer empty them.
+- **Backup & Restore:** importing no longer re-applies settings that are already the same, changes the wrong playlist column, or switches the accent colour to custom. The bottom bar keeps the panels from the file.
+- **Backup & Restore:** the warning that the file holds your API keys and tokens now comes before it is saved.
+- **Compact Queue:** moving a track could put a different song in the queue if its playlist had been edited since.
+- **Compact Queue:** dropped files could get lost when they took more than a few seconds to load, when the queue changed meanwhile, or when a second Compact Queue was open. Dropping also works with the recovery playlist turned off.
+- **Rediscover:** if its settings file cannot be read, a copy is kept instead of losing your hidden items. Playing a mix no longer fails when the library cannot be read.
 
 ## [1.2.0] - 2026-12-22
 

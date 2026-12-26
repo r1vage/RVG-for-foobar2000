@@ -222,7 +222,8 @@ function settings_schema() {
 			set: function (v) { if (v) gset("r3", v); }, hidden: function () { return !properties.showgroupheaders; } }
 	]},
 
-	{ section: "Columns", items: [
+	// noExport: these rows edit whichever column is picked, so a file cannot say which one it means.
+	{ section: "Columns", noExport: true, items: [
 		{ id: "columns.editing", type: "choice", label: "Editing",
 			options: function () { var o = []; for (var i = 0; i < p.headerBar.columns.length; i++) o.push({ label: p.headerBar.columns[i].label || p.headerBar.columns[i].ref, value: i }); return o; },
 			get: function () { return ci(); },

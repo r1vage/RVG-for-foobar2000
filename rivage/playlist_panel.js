@@ -53,6 +53,7 @@ function getPlaylistSettings() {
 			} catch (eHidden) { continue; }
 
 			entry = { id: item.id, label: item.label, section: section.section };
+			if (section.noExport) entry.noExport = true;
 
 			try {
 				switch (item.type) {

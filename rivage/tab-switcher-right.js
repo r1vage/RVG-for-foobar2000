@@ -812,12 +812,8 @@ function setGlobalAccentMode(mode) {
 
 function setGlobalAccentCustomColour(colour) {
     var nextColour = SharedAccentProtocol.opaque(colour);
-    var needsMode = globalAccentMode !== GlobalAccentMode.Custom;
     if (!trySetProperty(PROPERTY_GLOBAL_ACCENT_CUSTOM_COLOUR, nextColour)) return false;
-    if (needsMode && !trySetProperty(PROPERTY_GLOBAL_ACCENT_MODE, GlobalAccentMode.Custom)) return false;
-
     globalAccentCustomColour = nextColour;
-    if (needsMode) globalAccentMode = GlobalAccentMode.Custom;
     republishAccent();
     return true;
 }
@@ -830,7 +826,7 @@ function promptGlobalAccentCustomColour() {
         return;
     }
     if (typeof picked !== 'number') return;
-    setGlobalAccentCustomColour(picked);
+    if (setGlobalAccentCustomColour(picked)) setGlobalAccentMode(GlobalAccentMode.Custom);
 }
 
 function setGlobalThemeMode(mode) {

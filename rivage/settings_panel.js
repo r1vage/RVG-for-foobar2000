@@ -1135,7 +1135,8 @@ function backupPanelSettings() {
         {
             id: "rvgBackupExportInfo", type: "info", label: "Export settings", section: BACKUP_PANEL_LABEL,
             value: "Save every currently loaded panel's live settings to a JSON file. " +
-                "Use it as a backup, or to copy your setup to another foobar2000 install."
+                "Use it as a backup, or to copy your setup to another foobar2000 install. " +
+                "Bottom bar presets and panel widths, and playlist columns are not included."
         },
         { id: BACKUP_EXPORT_SETTING_ID, type: "action", label: "Export settings\u2026", actionLabel: "Export", section: BACKUP_PANEL_LABEL },
         {
@@ -1300,7 +1301,7 @@ function buildExportPayload(panelsList) {
         count = 0;
         for (j = 0; j < (panel.settings || []).length; j++) {
             s = panel.settings[j];
-            if (!s || s.type === "info" || s.type === "action") continue;
+            if (!s || s.type === "info" || s.type === "action" || s.noExport) continue;
             values[s.id] = s.value;
             count++;
         }
@@ -1336,6 +1337,10 @@ function doExportSettings() {
         }
 
         try {
+            if (utils.MessageBox(
+                "The file will hold your API keys, tokens and contact info in plain text. Remove them before sharing it.\n\n" +
+                    "Export settings?",
+                "RVG Settings \u2014 Export", MB_YESNO, MB_ICONWARNING) !== IDYES) return;
             path = utils.FilePicker("Export RVG settings", defaultPath, "JSON files (*.json)|*.json|All files (*.*)|*.*", "1");
         } catch (e) {
             return;
@@ -1355,7 +1360,7 @@ function doExportSettings() {
         showInfoDialog(
             "Exported " + totalSettings + " setting" + (totalSettings === 1 ? "" : "s") +
                 " across " + payload.panels.length + " panel" + (payload.panels.length === 1 ? "" : "s") +
-                ".\n\nThe file holds your API keys, tokens and contact info in plain text. Remove them before sharing it.",
+                ".\n\nNot included: bottom bar presets and panel widths, and playlist columns.",
             "RVG Settings \u2014 Export complete", path);
     });
 }
@@ -1371,21 +1376,33 @@ function parseImportPayload(text) {
     return data;
 }
 
-function applyImportedSettings(payload) {
-    var applied = { settings: 0, panels: 0 }, i, j, panel, settingIds, id;
+// livePanels: the current schemas. Values that are already set are not sent again,
+// because applying one can do more than store it (reload fonts, re-sort a playlist).
+function applyImportedSettings(payload, livePanels) {
+    var applied = { settings: 0, panels: 0 }, i, j, k, panel, settingIds, id, live, rows, presetLoaded;
 
     for (i = 0; i < payload.panels.length; i++) {
         panel = payload.panels[i];
         if (!panel || !panel.panelId || !panel.settings || typeof panel.settings !== "object") continue;
+        live = null;
+        for (j = 0; j < livePanels.length; j++) if (livePanels[j].panelId === panel.panelId) live = livePanels[j];
+        // Only a loaded panel can take its settings.
+        if (!live) continue;
+        applied.panels++;
+        rows = Object.create(null);
+        for (k = 0; k < (live.settings || []).length; k++) if (live.settings[k]) rows[live.settings[k].id] = live.settings[k];
+
         settingIds = Object.keys(panel.settings);
+        // Loading a bottom bar preset replaces every slot, so it goes first and all slots follow.
+        settingIds.sort(function (a, b) { return (b === "activePreset") - (a === "activePreset"); });
+        presetLoaded = false;
         for (j = 0; j < settingIds.length; j++) {
             id = settingIds[j];
+            if (rows[id] && rows[id].noExport) continue;
+            applied.settings++;
+            if (rows[id] && rows[id].value === panel.settings[id] && !presetLoaded) continue;
+            if (id === "activePreset") presetLoaded = true;
             SettingsRegistry.broadcastChange(panel.panelId, id, panel.settings[id]);
-        }
-        // Only a loaded panel can take its settings; the rest go nowhere and are not counted.
-        if (findPanel(panel.panelId)) {
-            applied.settings += settingIds.length;
-            applied.panels++;
         }
     }
 
@@ -1400,7 +1417,7 @@ function applyImportedSettings(payload) {
 }
 
 function doImportSettings() {
-    var path, text, payload, applied;
+    var path, text, payload;
 
     try {
         utils.InputBox(window.ID,
@@ -1435,13 +1452,15 @@ function doImportSettings() {
         return;
     }
 
-    applied = applyImportedSettings(payload);
-    showInfoDialog(
-        "Imported " + applied.settings + " setting" + (applied.settings === 1 ? "" : "s") +
-            " across " + applied.panels + " panel" + (applied.panels === 1 ? "" : "s") +
-            ".\n\nPanels that are not currently loaded were skipped" +
-            (applied.panels < payload.panels.length ? ": " + (payload.panels.length - applied.panels) + " of " + payload.panels.length : "") + ".",
-        "RVG Settings \u2014 Import complete", path);
+    collectLiveSettingsPanels(function (livePanels) {
+        var applied = applyImportedSettings(payload, livePanels);
+        showInfoDialog(
+            "Imported " + applied.settings + " setting" + (applied.settings === 1 ? "" : "s") +
+                " across " + applied.panels + " panel" + (applied.panels === 1 ? "" : "s") +
+                ".\n\nPanels that are not currently loaded were skipped" +
+                (applied.panels < payload.panels.length ? ": " + (payload.panels.length - applied.panels) + " of " + payload.panels.length : "") + ".",
+            "RVG Settings \u2014 Import complete", path);
+    });
 }
 
 function contentRowAt(x, y) {
