@@ -2,6 +2,12 @@
 
 All notable changes to RVG (skin for foobar2000) are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Panels from other components, such as Atlas, stayed solid in the main tabs even when set to a transparent background. They now show the artwork behind them, also right after foobar2000 starts.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

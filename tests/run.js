@@ -751,6 +751,41 @@ test('the body, middle and bottom splitters load, retry a missing panel and fill
     });
 });
 
+test('the main tabs let third-party panels and Extra show the background', () => {
+    const configure = loadFunctions('tab-switcher-right.js',
+        ['isExtraBridgeCaption', 'copiesHostBackground', 'configureNestedPseudoTransparencyBridge'],
+        'configureNestedPseudoTransparencyBridge', ['safePanelCaption'], [(panel) => panel.Text]);
+    const flags = (Name, Text, SupportPseudoTransparency) => {
+        const panel = { Name, Text, SupportPseudoTransparency, EraseBackground: true };
+        configure(panel);
+        return [panel.SupportPseudoTransparency, panel.EraseBackground];
+    };
+    assert.deepStrictEqual(flags('Atlas Library Tree', 'Atlas', true), [true, false]);
+    assert.deepStrictEqual(flags('Atlas Library Tree', 'Atlas', false), [true, false], 'new panels start with it off');
+    assert.deepStrictEqual(flags('JSplitter', 'Extra', false), [true, false]);
+    assert.deepStrictEqual(flags('JSplitter', 'Playlist', false), [false, true]);
+});
+
+test('the main tabs resize a visible third-party panel by a pixel and back, so it recopies the artwork', () => {
+    const moves = [];
+    const panel = (Name, Text, Hidden) => ({
+        Name, Text, Hidden, SupportPseudoTransparency: true, X: 0, Y: 0, Width: 100, Height: 50,
+        Move(x, y, w, h) { moves.push([Text, w, h]); }
+    });
+    const panels = [panel('Atlas Library Tree', 'Atlas', false), panel('Atlas Library Tree', 'Atlas 2', true),
+        panel('JSplitter', 'Extra', false), panel('JSplitter', 'Playlist', false)];
+    const refresh = loadFunctions('tab-switcher-right.js',
+        ['isExtraBridgeCaption', 'copiesHostBackground', 'refreshBridgedPseudoTransparentChildBackground'],
+        'refreshBridgedPseudoTransparentChildBackground',
+        ['safePanelCaption', 'RivageBackdrop', 'acquirePanelSnapshot', 'hostIsVisible', 'reportFailure',
+            'bridgePseudoChildRefreshPending', 'initialized', 'scanBusy', 'layoutBusy', 'tabs'],
+        [(p) => p.Text, { isSharedArtworkSurfaceMode: () => true, noteChildPanel() { } }, () => panels, () => true,
+            (what, e) => { throw e; }, true, true, false, false, panels]);
+    assert.strictEqual(refresh(), true);
+    assert.deepStrictEqual(moves, [['Atlas', 100, 49], ['Atlas', 100, 50], ['Extra', 100, 50]]);
+    assert.strictEqual(refresh(), false, 'once per change');
+});
+
 // Runs Rewind's "Save as image" on a small made-up history; returns what it did.
 async function saveRewindImage(getArt, saved, view) {
     const calls = { drawn: [], covers: 0, height: 0, popups: 0, opened: 0 };

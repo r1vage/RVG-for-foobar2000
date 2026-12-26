@@ -250,11 +250,12 @@ var savedActiveKey = String(window.GetProperty(PROPERTY_ACTIVE_KEY, '') || '');
 // touching PanelObjects from inside one is unsafe, so every discovery pass is
 // guarded by these flags and re-tried on a short timer instead.
 var detectedPanelCount = -1;
-// The EXTRA wrapper is bridged into the pseudo-transparent chain once, but its
-// copied backing is not refreshed just because this host painted a new palette.
-// Arm one same-geometry nudge for it on the committed edge, exactly as the nested
+// The EXTRA wrapper and third-party tabs copy this host's pixels,
+// and that copy is not refreshed just because this host painted a new palette.
+// Arm one same-geometry nudge for them on the committed edge, exactly as the nested
 // Top Tabs host already does for its own active third-party child.
 var bridgePseudoChildRefreshPending = false;
+var backdropArtworkPainted = false;
 var detectedPanelFingerprint = '';
 var scanBusy = false;
 var layoutBusy = false;
@@ -1356,6 +1357,18 @@ function isExtraBridgeCaption(caption) {
     return String(caption || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === 'extra';
 }
 
+// Only these children show this host's pixels: the EXTRA wrapper and third-party
+// components. RVG script tabs paint opaquely.
+function copiesHostBackground(panel) {
+    if (isExtraBridgeCaption(safePanelCaption(panel, ''))) return true;
+    try {
+        var component = String(panel.Name || '');
+        return component !== '' && component !== 'JSplitter';
+    } catch (e) {
+        return false;
+    }
+}
+
 function armBridgePseudoChildRefresh() {
     if (!RivageBackdrop.isSharedArtworkSurfaceMode()) {
         bridgePseudoChildRefreshPending = false;
@@ -1379,12 +1392,10 @@ function refreshBridgedPseudoTransparentChildBackground() {
     var panels = acquirePanelSnapshot();
     if (!panels) return false;
 
-    var handled = false;
     try {
         for (var i = 0; i < panels.length; i++) {
             var panel = panels[i];
-            if (!panel || !isExtraBridgeCaption(safePanelCaption(panel, ''))) continue;
-            handled = true;
+            if (!panel || !copiesHostBackground(panel)) continue;
             if (panel.Hidden || panel.SupportPseudoTransparency !== true) continue;
 
             var x = Math.floor(Number(panel.X));
@@ -1393,8 +1404,13 @@ function refreshBridgedPseudoTransparentChildBackground() {
             var h = Math.floor(Number(panel.Height));
             if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) continue;
 
-            // Deliberate equal-geometry Move: it gives JSplitter a native refresh
-            // edge without resizing, hiding or re-flagging the child.
+            // Third-party components (Atlas) recopy their background only on a real size
+            // change, so take one pixel off and put it back before anything repaints.
+            if (h > 1 && !isExtraBridgeCaption(safePanelCaption(panel, ''))) {
+                panel.Move(x, y, w, h - 1, false);
+            }
+            // For EXTRA a deliberate equal-geometry Move: it gives JSplitter a native
+            // refresh edge without resizing, hiding or re-flagging the child.
             // repaintParent=false avoids starting another host paint wave.
             panel.Move(x, y, w, h, false);
             try { RivageBackdrop.noteChildPanel(panel); } catch (e2) { }
@@ -1406,18 +1422,20 @@ function refreshBridgedPseudoTransparentChildBackground() {
         panels = null;
     }
 
-    if (handled) bridgePseudoChildRefreshPending = false;
-    return handled;
+    bridgePseudoChildRefreshPending = false;
+    return true;
 }
 
 function configureNestedPseudoTransparencyBridge(panel) {
-    if (!panel) return;
-    if (!isExtraBridgeCaption(safePanelCaption(panel, ''))) return;
+    if (!panel || !copiesHostBackground(panel)) return;
 
     // EXTRA is a nested JSplitter host, so its own wrapper must join the transparent
     // chain before third-party grandchildren can see the Bottom Tabs surface. Flag it
     // once at setup - runtime toggles flicker; refreshing the copied backing is
     // refreshBridgedPseudoTransparentChildBackground()'s job, and it never re-flags.
+    // Third-party tabs need it too, and JSplitter leaves it off on new panels: without
+    // it a component asking for its background skips this host and reaches the Middle
+    // splitter, which paints only its divider, so it gets a flat colour.
     try {
         if (panel.SupportPseudoTransparency !== true) panel.SupportPseudoTransparency = true;
     } catch (e) { }
@@ -1527,8 +1545,8 @@ function commitActiveTab(index) {
     ensureTabVisible(activeIndex);
     updateHoverFromPointer(false);
     broadcastActiveTab();
-    // Switching to EXTRA shows a wrapper whose copied backing may predate the
-    // current palette; refresh it once the newly committed surface is painted.
+    // The shown tab's copied backing may predate the current palette; refresh it
+    // once the newly committed surface is painted.
     if (armBridgePseudoChildRefresh()) SharedThemeProtocol.requestRepaint();
     return true;
 }
@@ -1700,7 +1718,10 @@ function on_paint(gr) {
     updateHoverFromPointer(false);
     if (childRefreshNeeded) scheduleChildRefresh();
     else if (layoutNeeded && !layoutRequestPending) scheduleLayout(panelWidth, panelHeight);
-    RivageBackdrop.paint(gr, 0, 0, panelWidth, panelHeight, COLOUR_CONTENT);
+    var artworkPainted = RivageBackdrop.paint(gr, 0, 0, panelWidth, panelHeight, COLOUR_CONTENT);
+    // At launch the artwork appears after the theme commit, with no new commit.
+    if (artworkPainted && !backdropArtworkPainted) armBridgePseudoChildRefresh();
+    backdropArtworkPainted = artworkPainted;
     drawNoPanelsMessage(gr);
     drawTabBar(gr);
     reassertCursor();
