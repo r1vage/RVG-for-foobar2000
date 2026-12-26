@@ -22,7 +22,7 @@ var RVG_RELEASE = {
     name: 'RVG',
     fullName: 'RVG skin for foobar2000',
     author: 'RivaGe',
-    version: '1.2.0'
+    version: '1.2.1'
 };
 
 var RivageUI = (function (existing) {
