@@ -95,12 +95,18 @@ let hiddenArtForceReload = false;
 let unloading = false;
 const PLAYBACK_ART_SETTLE_DELAY = 200;
 
+// The key goes too, or asking for the same art again would look already done.
+function forgetArtRequest() {
+	++albumArtRequestId;
+	lastArtRequestKey = '';
+}
+
 function cancelPlaybackArtRefresh(invalidatePending) {
 	if (playbackArtSettleTimer !== null) {
 		window.ClearTimeout(playbackArtSettleTimer);
 		playbackArtSettleTimer = null;
 	}
-	if (invalidatePending) ++albumArtRequestId;
+	if (invalidatePending) forgetArtRequest();
 }
 
 function schedulePlaybackArtRefresh(forceReload) {
@@ -159,7 +165,7 @@ function refreshArtwork(forceReload) {
 	if (!forceReload && requestKey && requestKey === lastArtRequestKey) return;
 
 	if (!VisiblePaintWork.isVisible()) {
-		++albumArtRequestId;
+		forgetArtRequest();
 		hiddenArtDirty = true;
 		hiddenArtForceReload = hiddenArtForceReload || !!forceReload;
 		return;
@@ -726,8 +732,9 @@ function on_playback_new_track() {
 }
 
 function on_playback_stop(reason) {
+	if (selectionMode !== 0) return;
 	cancelPlaybackArtRefresh(true);
-	if (selectionMode === 0 && reason !== 2) refreshSource(false);
+	if (reason !== 2) refreshSource(false);
 }
 
 function on_playlist_switch() {

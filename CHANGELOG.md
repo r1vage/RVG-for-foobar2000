@@ -25,6 +25,18 @@ All notable changes to RVG (skin for foobar2000) are documented here.
 - **Compact Queue:** moving a track could put a different song in the queue if its playlist had been edited since.
 - **Compact Queue:** dropped files could get lost when they took more than a few seconds to load, when the queue changed meanwhile, or when a second Compact Queue was open. Dropping also works with the recovery playlist turned off.
 - **Rediscover:** if its settings file cannot be read, a copy is kept instead of losing your hidden items. Playing a mix no longer fails when the library cannot be read.
+- **Playlist:** the list was empty after a restart with group headers off and groups set to start collapsed.
+- **Playlist:** the apostrophe key (Э on a Russian keyboard) no longer closes the search or the rename box.
+- **Playlist:** in a Rating column too narrow for five stars, a click now sets the star you clicked.
+- **Player:** double-clicking Next skips two tracks, and double-clicking a star no longer sets the rating and clears it again. Stars and links react only when the click started on them.
+- **Custom Buttons:** the button background and border settings work again, and the Hate button shows when a track is hated.
+- **Last.fm:** "Refresh Last.fm data" now also refreshes the charts and lists, and they no longer stay the same until a restart.
+- **Last.fm:** numbers that could not be loaded show as a dash instead of 0.
+- **Last.fm charts:** a chart that failed to load is tried again on the next track. Albums or tracks with names like "Constructor" are counted correctly.
+- **ListenBrainz:** when MusicBrainz is busy, RVG waits and tries again, and the other panels wait too.
+- **Discography:** the previous artist's albums no longer stay on screen while a new artist is looked up, and a match by similar name is no longer remembered for good.
+- **Album art:** when showing the selected track, stopping playback no longer leaves the wrong cover.
+- Cancelling a colour picker no longer switches the accent or a button to a custom colour.
 
 ## [1.2.0] - 2026-12-22
 

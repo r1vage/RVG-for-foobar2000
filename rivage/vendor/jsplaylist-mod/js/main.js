@@ -681,6 +681,7 @@ columns = {
 	rating: false,
 	rating_x: 0,
 	rating_w: 0,
+	rating_star_w: 0, // from one star to the next
 	mood: false,
 	mood_x: 0,
 	mood_w: 0,
@@ -3273,7 +3274,6 @@ var act_pls = plman.ActivePlaylist;
 		if (mask == KMask.none) {
 			switch (vkey) {
 			case VK_ESCAPE:
-			case 222:
 				p.playlistManager.inputboxID = -1;
 				full_repaint();
 				break;
@@ -3334,7 +3334,6 @@ var act_pls = plman.ActivePlaylist;
 				// handled by incremental_key() above when a search is active
 				break;
 			case VK_ESCAPE:
-			case 222:
 				p.playlistManager.inputboxID = -1;
 				clear_incremental_search();
 				full_repaint();

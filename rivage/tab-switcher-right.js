@@ -821,11 +821,11 @@ function setGlobalAccentCustomColour(colour) {
 function promptGlobalAccentCustomColour() {
     var picked;
     try {
-        picked = utils.ColourPicker(window.ID, globalAccentCustomColour);
+        picked = RivageUI.pickColour(globalAccentCustomColour);
     } catch (e) {
         return;
     }
-    if (typeof picked !== 'number') return;
+    if (picked === null) return;
     if (setGlobalAccentCustomColour(picked)) setGlobalAccentMode(GlobalAccentMode.Custom);
 }
 

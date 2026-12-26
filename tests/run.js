@@ -663,7 +663,9 @@ test('Discography picks the artist whose name matches, in any alphabet', () => {
         ['normalizeArtist'], [NAME_HELPERS.normalizeArtist]);
     const other = { name: 'Другая', score: 20 };
     const kino = { name: 'Kino', score: 100, aliases: [{ name: 'Кино' }] };
-    assert.strictEqual(choose('Кино', [other, kino]), kino);
+    assert.strictEqual(choose('Кино', [other, kino]).candidate, kino);
+    assert.strictEqual(choose('Кино', [other, kino]).exact, true);
+    assert.strictEqual(choose('Кино', [{ name: 'Киноплёнка', score: 90 }]).exact, false, 'a similar name is not remembered');
     assert.strictEqual(choose('Кино', [other]), null);
 });
 
@@ -710,9 +712,9 @@ test('the heart runs love commands only, and says when none ran', () => {
 // The real ListenBrainz file and MusicBrainz gate with a clock that only moves when told to.
 function listenBrainz(status, body) {
     let now = 100000, timers = [];
-    const sent = [], results = [];
+    const sent = [], results = [], announced = [];
     const window = {
-        NotifyOthers: () => { },
+        NotifyOthers: (name, info) => announced.push(info.blockedUntil),
         SetTimeout: (fn, ms) => timers.push({ fn, at: now + ms })
     };
     const DateFake = function () { return { getTime: () => now }; };
@@ -725,7 +727,7 @@ function listenBrainz(status, body) {
         { reporter: () => () => { } },
         { listenbrainzUser: () => 'u', listenbrainzToken: () => 't', upcPrefix: () => 'upc_' });
     return {
-        gate, results,
+        gate, results, announced,
         ask: (method, artist) => api.request(method, { artist }, null, (json) => results.push(json)),
         artists: () => sent.map((r) => decodeURIComponent(r.url).match(/artist:"(.*)"/)[1]),
         answer: () => sent.splice(0).forEach((r) => r.answer()),
@@ -743,6 +745,8 @@ test('a failed MusicBrainz lookup is an error; an unknown artist is an empty lis
     const ask = (status, body) => {
         const lb = listenBrainz(status, body);
         lb.ask('artist.gettoptracks', 'X');
+        lb.answer();
+        lb.advance(5000); // a busy server is asked once more
         lb.answer();
         return lb.results[0];
     };
@@ -779,6 +783,108 @@ test('a long MusicBrainz back-off in another panel is reported instead of loadin
     lb.ask('artist.gettoptracks', 'X');
     assert.deepStrictEqual(lb.artists(), []);
     assert.match(lb.results[0].message, /busy/);
+});
+
+test('a busy MusicBrainz makes every panel wait', () => {
+    const lb = listenBrainz(503, '');
+    lb.ask('artist.gettoptracks', 'X');
+    lb.answer();
+    assert(lb.announced.pop() > lb.now() + 5000);
+    lb.ask('artist.gettoptracks', 'Y');
+    lb.advance(5000);
+    assert.deepStrictEqual(lb.artists(), ['X'], 'only the retry goes out');
+});
+
+test('Last.fm panel: numbers that could not be fetched are marked, not zero', () => {
+    const info = (status, body) => {
+        const lb = listenBrainz(status, body);
+        lb.ask('artist.getinfo', 'X');
+        lb.answer();
+        return lb.results[0].artist;
+    };
+    assert.strictEqual(info(0, '').failed, 'No response');
+    assert.strictEqual(info(200, '{"artists":[]}').failed, undefined, 'an unknown artist is no failure');
+});
+
+test('Last.fm lists are fetched again once they are old', () => {
+    let now = 1e6, asked = 0;
+    const cache = {};
+    const fetchList = loadFunctions('lastfm_panel.js', ['fetch_list'], 'fetch_list',
+        ['opt_username', 'list_cache_key', 'list_cache', 'list_request_generation', 'list_request_serial', 'LIST_MAX_AGE_MS', 'Date', 'window', 'api'],
+        ['u', (key) => key, cache, 0, 0, 600000, { now: () => now }, { Repaint() { } }, (m, p, t, done) => { asked++; done({}); }]);
+    const run = () => { fetchList('k', 'm', {}, () => [1]); return asked; };
+    assert.deepStrictEqual([run(), run()], [1, 1]);
+    now += 600001;
+    assert.strictEqual(run(), 2);
+    assert.deepStrictEqual(cache.k.data, [1]);
+});
+
+test('a failed chart is tried again for the same artist', () => {
+    const state = loadFunctions('lastfm_charts_panel.js', ['failSection'], '{ fail: failSection, key: () => lastFetchKey }',
+        ['lastFetchKey', 'cancelPressedAction', 'sections', 'window'], ['artist', () => { }, {}, { Repaint() { } }]);
+    state.fail('myTracks');
+    assert.strictEqual(state.key(), '');
+});
+
+// ---- Clicks, colours and artwork ----
+
+test('Player: a star or link needs its own press; a double-click is a second button click', () => {
+    const calls = [];
+    const button = { contains: (x) => x === 1, press() { calls.push('press'); return true; } };
+    const at = (x) => (px) => px === x;
+    const src = read('controls_panel.js');
+    const panel = new Function('any', 'calls', `
+        const settings = {}, layout = {}, cache = { rating: 0 }, handle = {}, allButtons = [], interactiveButtons = [];
+        const volumeBarWidget = { onMouseDown: () => false, onMouseUp: () => false }, seekbarWidget = volumeBarWidget;
+        const barInputOuter = () => null, setTooltip = () => { }, window = { Repaint() { } }, seekbarHost = any;
+        const ratingStarAt = (x) => x >= 11 && x <= 15 ? x - 10 : 0, setRating = (n) => calls.push('rate ' + n);
+        const nextHoverRect = () => 20, artistHoverRect = () => 30, albumHoverRect = () => 40, titleHoverRect = () => 50;
+        const pointInRect = (x, y, rect) => x === rect, QueuePeekProtocol = { open: () => calls.push('next') };
+        const openArtistPlaylist = () => calls.push('artist'), openAlbumPlaylist = () => calls.push('album');
+        const activateNowPlaying = () => calls.push('title');
+        let pressedTarget = '';
+        ${['clickTargetAt', 'on_mouse_lbtn_dblclk', 'on_mouse_lbtn_down', 'on_mouse_lbtn_up'].map((n) => functionSource(src, n)).join('\n')}
+        return { down: on_mouse_lbtn_down, dbl: on_mouse_lbtn_dblclk, up: on_mouse_lbtn_up };`)(anything(), calls);
+    const click = (from, to) => { calls.length = 0; panel.down(from, 0); panel.up(to, 0); return calls.slice(); };
+    assert.deepStrictEqual(click(13, 13), ['rate 3']);
+    assert.deepStrictEqual(click(30, 30), ['artist']);
+    assert.deepStrictEqual(click(0, 13), [], 'a drag that ends on a star');
+    assert.deepStrictEqual(click(12, 13), []);
+    calls.length = 0;
+    panel.dbl(13, 0); panel.up(13, 0);
+    assert.deepStrictEqual(calls, [], 'the second half of a double-click');
+});
+
+test('cancelling a colour picker changes nothing', () => {
+    let answer;
+    const pick = loadFunctions('shared/design_system.js', ['opaque', 'pickColour'], 'pickColour',
+        ['utils', 'window'], [{ ColourPicker: (id, colour) => answer === undefined ? colour : answer }, {}]);
+    assert.strictEqual(pick(0xff112233), null);
+    assert.strictEqual(pick(0xff112233 | 0), null, 'also as a negative number');
+    answer = 0xff000000;
+    assert.strictEqual(pick(0xff112233), 0xff000000, 'black is a colour');
+});
+
+test('Album art: stopping playback leaves the selected track alone, and lost art is asked for again', () => {
+    const run = (mode) => {
+        const refreshed = [];
+        const panel = new Function('refreshSource', `
+            let albumArtRequestId = 5, lastArtRequestKey = 'song', playbackArtSettleTimer = null, selectionMode = ${mode};
+            ${['forgetArtRequest', 'cancelPlaybackArtRefresh', 'on_playback_stop'].map((n) => functionSource(read('albumart_panel.js'), n)).join('\n')}
+            on_playback_stop(0);
+            return [albumArtRequestId, lastArtRequestKey];`)(() => refreshed.push(1));
+        return [...panel, refreshed.length];
+    };
+    assert.deepStrictEqual(run(1), [5, 'song', 0]);
+    assert.deepStrictEqual(run(0), [6, '', 1]);
+});
+
+test('Custom Buttons: every design setting is saved under the name it is read from', () => {
+    const src = read('custom-buttons.js');
+    const list = src.slice(src.indexOf('var DESIGN_PROPERTY_NAMES'));
+    const names = [...list.slice(0, list.indexOf('});')).matchAll(/: "(.+?)"/g)].map((m) => m[1]);
+    assert(names.length > 5);
+    for (const name of names) assert(src.includes('readProperty("' + name + '"'), name);
 });
 
 // Accepts any call or property, for the parts of a panel a test does not look at.
@@ -1067,7 +1173,7 @@ function playlistContext() {
         properties: { defaultPlaylistItemAction: 'Play' }, cTouch: {}, cList: {}, cTrack: { height: 20 }, cGroup: { pattern_idx: 0 },
         cPlaylistManager: { visible: true, rowHeight: 20, drag_target_id: -1, drag_source_id: -1 },
         dragndrop: {}, cScrollBar: { width: 0 }, cRow: {}, cHeaderBar: {}, zoom: (n) => n, g_dpi: 100, full_repaint() { },
-        columns: { rating: true, rating_x: 100, rating_w: 50, mood: true, mood_x: 200, mood_w: 23, pressed: null },
+        columns: { rating: true, rating_x: 100, rating_w: 50, rating_star_w: 10, mood: true, mood_x: 200, mood_w: 23, pressed: null },
         ratingCanWrite: () => true, writeRatingCommand: (metadb, value) => calls.push(['rate', metadb.id, value]),
         toggle_loved: (metadb) => calls.push(['love', metadb.id]) > 0,
         p: { list: { h: 100, playlist: 1, metadblist_selection: { Count: 0 }, selAffected: [], groupby: [{ sortOrder: 'a' }, { sortOrder: 'b' }], updateGroupByPattern() { } },
@@ -1122,6 +1228,30 @@ test('a double-click on a star rates once and does not play the track', () => {
     assert.deepStrictEqual(mouse('dblclk', 135, 10), []);
     assert.deepStrictEqual(mouse('up', 135, 10), []);
     assert.deepStrictEqual(mouse('dblclk', 20, 10), [['play', 1, 0]]);
+});
+
+test('stars in a narrow Rating column keep their own width', () => {
+    const context = playlistContext();
+    const mouse = playlistRows(context);
+    Object.assign(context.columns, { rating_w: 30, rating_star_w: 10 }); // room for three
+    mouse('down', 125, 10);
+    assert.deepStrictEqual(mouse('up', 125, 10), [['rate', 0, 3]]);
+});
+
+test('without group headers no group starts collapsed', () => {
+    const context = playlistContext();
+    const collapsed = (headers) => vm.runInContext(`
+        properties.showgroupheaders = ${headers}; properties.autocollapse = false;
+        var tf_group_key = { EvalWithMetadb: function (h) { return h.Path; } };
+        fb.TitleFormat = function () { return tf_group_key; }; fb2k_length = function () { return 1; };
+        utils.FormatDuration = function () { return ''; };
+        var list = { groups: [], groupby: [], count: 2, handleList: [{ Path: 'a' }, { Path: 'b' }], focusedTrackId: 0, updateGroupByPattern: function () { }, getTotalRows: function () { return 0; } };
+        plman.GetPlaylistFocusItemIndex = function () { return 0; };
+        plman.GetPlaylistItems = function () { return { Count: 0 }; };
+        new oList('l', 1).init_groups.call(list, true);
+        list.groups.map(function (g) { return g.collapsed; }).join();`, context);
+    assert.strictEqual(collapsed(true), 'true,true');
+    assert.strictEqual(collapsed(false), 'false,false');
 });
 
 test('a hidden Rating or Loved column takes no clicks', () => {

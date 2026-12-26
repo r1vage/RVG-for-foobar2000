@@ -305,6 +305,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 							columns.rating_x = cx;
 						};
 						columns.rating_w = stars_block;
+						columns.rating_star_w = star_slot;
 						gr.SetTextRenderingHint(4);
 						for (var st = 0; st < stars_fit; st++) {
 							var filled = st < rating_value;
@@ -324,6 +325,8 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						var total_stars_drawable = Math.floor((cw - 2) / one_star_w);
 						if (total_stars_drawable > 5)
 							total_stars_drawable = 5;
+						columns.rating_w = one_star_w * total_stars_drawable;
+						columns.rating_star_w = one_star_w;
 						switch (p.headerBar.columns[j].align) {
 						case 1:
 							columns.rating_x = cx + 3 + Math.round((cw - 6 - one_star_w * total_stars_drawable) / 2) - 1;
@@ -1152,7 +1155,7 @@ oItem = function (playlist, row_index, type, handle, track_index, group_index, t
 						// writeRatingCommand() in main.js. The old tag-writing
 						// fallback has been removed.
 						if (pressed == "rating" + this.track_index && this.tracktype < 2 && ratingCanWrite()) {
-							var star = Math.min(5, Math.floor((x - columns.rating_x) / Math.round(columns.rating_w / 5)) + 1);
+							var star = Math.min(5, Math.floor((x - columns.rating_x) / columns.rating_star_w) + 1);
 							if (star != this.rating) {
 								if (this.metadb) {
 									writeRatingCommand(this.metadb, star);
@@ -1861,8 +1864,11 @@ oList = function (object_name, playlist) {
 		} else {
 			tf_group_key = fb.TitleFormat("%path%");
 		};
-		// if status just updated in settings, iscollapsed parameter to force
-		//iscollapsed = properties.collapseGroupsByDefault;
+		// Without headers a collapsed group has no height at all, and nothing left to expand it.
+		if (!properties.showgroupheaders) {
+			iscollapsed = false;
+			properties.autocollapse = false;
+		};
 
 		this.groups.splice(0, this.groups.length);
 		for (var i = 0; i < this.count; i++) {

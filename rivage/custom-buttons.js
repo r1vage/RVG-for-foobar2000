@@ -1073,8 +1073,8 @@ var DESIGN_PROPERTY_NAMES = Object.freeze({
     gap: "Gap",
     padding: "Padding",
     dimUnavailable: "Dim unavailable buttons",
-    buttonBackgrounds: "Show button backgrounds",
-    buttonBorders: "Show button borders",
+    buttonBackgrounds: "Button backgrounds",
+    buttonBorders: "Button borders",
     panelBackground: "Panel background",
     showTooltips: "Show tooltips",
     accentMode: "Accent mode",
@@ -1095,8 +1095,8 @@ var SETTING_PROPERTY_KEYS = Object.freeze({
     "Gap": "gap",
     "Padding": "padding",
     "Dim unavailable buttons": "dimUnavailable",
-    "Show button backgrounds": "buttonBackgrounds",
-    "Show button borders": "buttonBorders",
+    "Button backgrounds": "buttonBackgrounds",
+    "Button borders": "buttonBorders",
     "Panel background": "panelBackground",
     "Show tooltips": "showTooltips",
     "Accent mode": "accentMode",
@@ -1329,6 +1329,9 @@ function buttonActiveState(button) {
     if (buttonHasBuiltinAction(button, "toggle_lastfm_loved")) {
         return { supported: true, active: buttonStateCache.loved, hated: buttonStateCache.hated, colour: null,
             label: buttonStateCache.loved ? "Loved" : buttonStateCache.hated ? "Hated" : "Not loved" };
+    }
+    if (buttonHasBuiltinAction(button, "toggle_hated")) {
+        return { supported: true, active: buttonStateCache.hated, colour: null, label: buttonStateCache.hated ? "Hated" : "Not hated" };
     }
 
     return { supported: false, active: false, colour: null, label: "" };
@@ -2897,8 +2900,8 @@ function editButtonColour(index) {
     var button = buttons[index];
     var seed = buttonAccent(button);
     try {
-        var picked = utils.ColourPicker(window.ID, seed);
-        if (typeof picked !== "number") return;
+        var picked = RivageUI.pickColour(seed);
+        if (picked === null) return;
         button.colour = SharedAccentProtocol.opaque(picked);
         button.accentSource = BUTTON_ACCENT_CUSTOM;
         saveButtons();

@@ -117,6 +117,13 @@ var RivageUI = (function (existing) {
         return ((Number(colour) & 0x00ffffff) | 0xff000000) >>> 0;
     }
 
+    // The colour picked, or null: JSplitter answers Cancel with the colour it was given,
+    // so an unchanged colour counts as Cancel.
+    function pickColour(current) {
+        var picked = utils.ColourPicker(window.ID, current);
+        return typeof picked === 'number' && opaque(picked) !== opaque(current) ? picked : null;
+    }
+
     function withAlpha(colour, alpha) {
         return ((Number(colour) & 0x00ffffff) | ((clamp(alpha, 0, 255) & 0xff) << 24)) >>> 0;
     }
@@ -1605,6 +1612,7 @@ var RivageUI = (function (existing) {
     api.channel = channel;
     api.mix = mix;
     api.opaque = opaque;
+    api.pickColour = pickColour;
     api.withAlpha = withAlpha;
     api.luminance = luminance;
     api.relativeLuminance = relativeLuminance;

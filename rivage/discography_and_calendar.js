@@ -181,6 +181,7 @@ let hostAccent = DEFAULT_UWP_ACCENT;
 
 let artistOverrides = rekeyOverrides(parseObjectProperty(PROP + 'Artist MBID overrides'));
 let artistResolutions = parseObjectProperty(PROP + 'Artist MBID resolutions');
+const guessedArtists = Object.create(null); // matches by similar name, until the panel reloads
 
 const tfArtist = fb.TitleFormat('$if3(%album artist%,%artist%,)');
 const tfArtistMbid = fb.TitleFormat('$if3($meta(musicbrainz_albumartistid,0),$meta(musicbrainz_artistid,0),$meta(musicbrainz album artist id,0),$meta(musicbrainz artist id,0),)');
@@ -2310,6 +2311,7 @@ function finishCalendarRun() {
     }
 }
 
+// { candidate, exact } or null.
 function chooseArtistCandidate(queryArtist, artists) {
     const queryKey = normalizeArtist(queryArtist);
     let best = null;
@@ -2328,7 +2330,7 @@ function chooseArtistCandidate(queryArtist, artists) {
     }
 
     if (!best || (!best.exact && best.score < 65)) return null;
-    return best.candidate;
+    return best;
 }
 
 function on_http_request_done(taskId, success, responseText, status) {
@@ -2349,7 +2351,8 @@ function on_http_request_done(taskId, success, responseText, status) {
     recordRequestSuccess();
 
     if (context.kind === 'artist-search') {
-        const candidate = chooseArtistCandidate(context.queryArtist, Array.isArray(data.artists) ? data.artists : []);
+        const match = chooseArtistCandidate(context.queryArtist, Array.isArray(data.artists) ? data.artists : []);
+        const candidate = match && match.candidate;
         if (!candidate || !isUuid(candidate.id)) {
             activeFetch = null;
             setNetworkDebug('completed', 'artist search', 'Request succeeded, but no sufficiently reliable artist match was found.', status);
@@ -2368,9 +2371,14 @@ function on_http_request_done(taskId, success, responseText, status) {
             comment: nextResolvedArtistComment
         };
         try {
-            artistResolutions = persistObjectEntry(
-                PROP + 'Artist MBID resolutions', artistResolutions, sourceArtistKey, nextResolution
-            );
+            // A similar name can be another artist, so it is used but not remembered.
+            if (match.exact) {
+                artistResolutions = persistObjectEntry(
+                    PROP + 'Artist MBID resolutions', artistResolutions, sourceArtistKey, nextResolution
+                );
+            } else {
+                guessedArtists[sourceArtistKey] = nextResolution;
+            }
         } catch (e) {
             activeFetch = null;
             statusText = 'Could not save the MusicBrainz artist match.';
@@ -2538,7 +2546,7 @@ function refreshSource(forceNetwork) {
     }
 
     const override = artistOverrides[artistKey];
-    const automatic = artistResolutions[artistKey];
+    const automatic = artistResolutions[artistKey] || guessedArtists[artistKey];
     const selectedMbid = extractUuid(override && override.mbid) || taggedMbid || extractUuid(automatic && automatic.mbid);
     const identity = artistKey + '|' + selectedMbid;
     const oldIdentity = sourceArtistKey + '|' + artistMbid;
@@ -2571,8 +2579,16 @@ function refreshSource(forceNetwork) {
         setResolvedArtist(automatic);
     }
 
-    if (artistMbid) loadDiscography(!!forceNetwork);
-    else requestArtistSearch(sourceArtist, generation);
+    if (artistMbid) {
+        loadDiscography(!!forceNetwork);
+    } else {
+        // The previous artist's albums must not stay under this name while searching.
+        rawReleaseGroups = [];
+        albumItems = [];
+        artistStats = { total: 0, present: 0, missing: 0, upcoming: 0 };
+        resetDisplayRows([]);
+        requestArtistSearch(sourceArtist, generation);
+    }
 }
 
 function forceRefreshArtist() {

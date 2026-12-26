@@ -1725,8 +1725,8 @@ function showTrackSourceMenu(x, y) {
 function processAppearanceMenu(idx, x, y) {
     switch (idx) {
     case MENU_ID.accentCustom: {
-        const picked = Number(utils.ColourPicker(window.ID, settings.customAccent));
-        if (Number.isFinite(picked)) {
+        const picked = RivageUI.pickColour(settings.customAccent);
+        if (picked !== null) {
             try {
                 if (commitCustomAccent(picked)) {
                     refreshTheme();
@@ -2587,7 +2587,29 @@ function on_mouse_leave() {
     window.Repaint();
 }
 
+// The star or link under the pointer, or "". A release only counts where the press began.
+let pressedTarget = "";
+
+function clickTargetAt(x, y) {
+    const star = ratingStarAt(x, y);
+    if (star) return "star" + star;
+    if (pointInRect(x, y, nextHoverRect())) return "next";
+    if (!handle) return "";
+    if (pointInRect(x, y, artistHoverRect())) return "artist";
+    if (pointInRect(x, y, albumHoverRect())) return "album";
+    if (pointInRect(x, y, titleHoverRect())) return "title";
+    return "";
+}
+
+// Windows sends this instead of the second press: buttons take it as another click,
+// while stars and links have already done their work.
+function on_mouse_lbtn_dblclk(x, y) {
+    on_mouse_lbtn_down(x, y);
+    pressedTarget = "";
+}
+
 function on_mouse_lbtn_down(x, y) {
+    pressedTarget = "";
     const seekOuter = (settings.showSeekbar && layout.seekbar) ? layout.seekbar : null;
     const volumeOuter = (settings.showVolumeBar && layout.volumeBar) ? layout.volumeBar : null;
     if (volumeBarWidget.onMouseDown(barInputOuter(volumeBarWidget, volumeOuter, x, y), x, y)) {
@@ -2606,9 +2628,12 @@ function on_mouse_lbtn_down(x, y) {
             return;
         }
     }
+    pressedTarget = clickTargetAt(x, y);
 }
 
 function on_mouse_lbtn_up(x, y) {
+    const pressed = pressedTarget;
+    pressedTarget = "";
     const seekOuter = (settings.showSeekbar && layout.seekbar) ? layout.seekbar : null;
     const volumeOuter = (settings.showVolumeBar && layout.volumeBar) ? layout.volumeBar : null;
 
@@ -2635,27 +2660,17 @@ function on_mouse_lbtn_up(x, y) {
 
     for (const button of allButtons) button.down = false;
 
-    const star = ratingStarAt(x, y);
-    if (star) {
-        setRating(star === cache.rating ? 0 : star);
-        return;
-    }
-
-    if (pointInRect(x, y, nextHoverRect())) {
-        setTooltip("", x, y);
-        QueuePeekProtocol.open();
-        return;
-    }
-    if (handle && pointInRect(x, y, artistHoverRect())) {
-        openArtistPlaylist();
-        return;
-    }
-    if (handle && pointInRect(x, y, albumHoverRect())) {
-        openAlbumPlaylist();
-        return;
-    }
-    if (handle && pointInRect(x, y, titleHoverRect())) {
-        activateNowPlaying();
+    if (pressed && pressed === clickTargetAt(x, y)) {
+        if (pressed === "next") {
+            setTooltip("", x, y);
+            QueuePeekProtocol.open();
+        } else if (pressed === "artist") openArtistPlaylist();
+        else if (pressed === "album") openAlbumPlaylist();
+        else if (pressed === "title") activateNowPlaying();
+        else {
+            const star = ratingStarAt(x, y);
+            setRating(star === cache.rating ? 0 : star);
+        }
         return;
     }
 

@@ -241,12 +241,13 @@ var np = ['', '', '']; // artist / album / title
 var np_handle = null;
 var username = '';
 var D = null;
+var UNKNOWN = '\u2014'; // a number nobody answered with, as opposed to 0
 function blank_data() {
 	return {
-		user: { playcount: '0', per_day: '0', per_week: '0', per_month: '0' },
-		artist: { name: '', listeners: '0', playcount: '0', userplaycount: '0', tags: [], similar: [] },
-		album: { name: '', listeners: '0', playcount: '0', userplaycount: '0' },
-		track: { name: '', listeners: '0', playcount: '0', userplaycount: '0', loved: false }
+		user: { playcount: UNKNOWN, per_day: UNKNOWN, per_week: UNKNOWN, per_month: UNKNOWN },
+		artist: { name: '', listeners: UNKNOWN, playcount: UNKNOWN, userplaycount: UNKNOWN, tags: [], similar: [] },
+		album: { name: '', listeners: UNKNOWN, playcount: UNKNOWN, userplaycount: UNKNOWN },
+		track: { name: '', listeners: UNKNOWN, playcount: UNKNOWN, userplaycount: UNKNOWN, loved: false }
 	};
 }
 D = blank_data();
@@ -377,16 +378,18 @@ var PARSERS = {
 	}
 };
 
+// Lists are asked for again on the first track change after this.
+var LIST_MAX_AGE_MS = 10 * 60 * 1000;
 function fetch_list(key, method, params, parser) {
 	if (!opt_username) return;
 	var request_user = opt_username;
 	var cache_key = list_cache_key(key, request_user);
 	var cached = list_cache[cache_key];
-	if (cached && (cached.loading || !cached.error)) return; // ready or in flight
+	if (cached && (cached.loading || (!cached.error && Date.now() - cached.at < LIST_MAX_AGE_MS))) return; // ready or in flight
 
 	var generation = list_request_generation;
 	var request_id = ++list_request_serial;
-	list_cache[cache_key] = { data: null, loading: true, error: false, requestId: request_id };
+	list_cache[cache_key] = { data: cached && cached.data.length ? cached.data : null, loading: true, error: false, requestId: request_id };
 	var request_params = {};
 	for (var k in params) {
 		if (params.hasOwnProperty(k)) request_params[k] = params[k];
@@ -398,7 +401,7 @@ function fetch_list(key, method, params, parser) {
 		var current = list_cache[cache_key];
 		if (!current || current.requestId !== request_id) return; // a newer refresh owns this key
 		if (!j || j.error) {
-			list_cache[cache_key] = { data: [], loading: false, error: true };
+			list_cache[cache_key] = { data: current.data || [], loading: false, error: true };
 			window.Repaint();
 			return;
 		}
@@ -408,12 +411,12 @@ function fetch_list(key, method, params, parser) {
 			rows = parser(j);
 			if (!(rows instanceof Array)) rows = [];
 		} catch (e) {
-			list_cache[cache_key] = { data: [], loading: false, error: true };
+			list_cache[cache_key] = { data: current.data || [], loading: false, error: true };
 			window.Repaint();
 			return;
 		}
 
-		list_cache[cache_key] = { data: rows, loading: false, error: false };
+		list_cache[cache_key] = { data: rows, loading: false, error: false, at: Date.now() };
 		window.Repaint();
 	});
 }
@@ -513,6 +516,7 @@ function num(v) {
 	if (v === undefined || v === null || v === '') return '0';
 	return group('' + v);
 }
+function known(v) { return v === undefined || v === null || v === '' ? UNKNOWN : num(v); }
 function group(s) {
 	var parts = ('' + s).split('.');
 	parts[0] = parts[0].replace(/(\d)(?=(\d{3})+$)/g, '$1 ');
@@ -577,9 +581,10 @@ function fetch_all() {
 		try {
 			var a = j.artist;
 			D.artist.name = a.name || np[0];
+			if (a.failed) failures++; // ListenBrainz: your own plays are known, the rest is not
 			if (a.stats) {
-				D.artist.listeners = num(a.stats.listeners);
-				D.artist.playcount = num(a.stats.playcount);
+				D.artist.listeners = known(a.stats.listeners);
+				D.artist.playcount = known(a.stats.playcount);
 				D.artist.userplaycount = num(a.stats.userplaycount);
 			}
 			var tags = a.tags && a.tags.tag;
@@ -604,8 +609,9 @@ function fetch_all() {
 		try {
 			var al = j.album;
 			D.album.name = al.name || np[1];
-			D.album.listeners = num(al.listeners);
-			D.album.playcount = num(al.playcount);
+			if (al.failed) failures++;
+			D.album.listeners = known(al.listeners);
+			D.album.playcount = known(al.playcount);
 			D.album.userplaycount = num(al.userplaycount);
 		} catch (e) { failures++; }
 		settle(token);
@@ -615,8 +621,9 @@ function fetch_all() {
 		try {
 			var t = j.track;
 			D.track.name = t.name || np[2];
-			D.track.listeners = num(t.listeners);
-			D.track.playcount = num(t.playcount);
+			if (t.failed) failures++;
+			D.track.listeners = known(t.listeners);
+			D.track.playcount = known(t.playcount);
 			D.track.userplaycount = num(t.userplaycount);
 			D.track.loved = (t.userloved == '1' || t.userloved === 1);
 		} catch (e) { failures++; }
@@ -1469,6 +1476,7 @@ function show_menu(x, y, context_link) {
 		switch (idx) {
 			case 1:
 				refresh_local_front_art(true);
+				reset_list_cache();
 				schedule_refresh();
 				break;
 			case 2:

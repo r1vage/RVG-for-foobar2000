@@ -463,6 +463,7 @@ function finishSection(key, rows) {
 }
 
 function failSection(key, message) {
+    lastFetchKey = ''; // the next refresh tries again, also for the same artist
     cancelPressedAction();
     sections[key] = { loading: false, error: message || 'Request failed', rows: [] };
     window.Repaint();
@@ -654,8 +655,9 @@ function resolveLocalChartHandles() {
 
 function buildLocalCharts(handles) {
     var i, handle, title, album, plays, trackKey, albumKey;
-    var trackTotals = {};
-    var albumTotals = {};
+    // No prototype: "Constructor" is a real album title.
+    var trackTotals = Object.create(null);
+    var albumTotals = Object.create(null);
     var trackRows = [];
     var albumRows = [];
     var k, t, sum;
@@ -682,7 +684,7 @@ function buildLocalCharts(handles) {
         try { album = trimText(tf_local_album.EvalWithMetadb(handle)); } catch (eAlbum) { album = ''; }
         if (!album) continue;
         albumKey = album.toLowerCase();
-        if (!albumTotals[albumKey]) albumTotals[albumKey] = { title: album, url: albumUrl(currentArtist, album), tracks: {} };
+        if (!albumTotals[albumKey]) albumTotals[albumKey] = { title: album, url: albumUrl(currentArtist, album), tracks: Object.create(null) };
         if (!albumTotals[albumKey].tracks[trackKey] || plays > albumTotals[albumKey].tracks[trackKey]) {
             albumTotals[albumKey].tracks[trackKey] = plays;
         }

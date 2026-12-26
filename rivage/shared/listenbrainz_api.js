@@ -34,6 +34,8 @@ if (typeof ListenBrainzApi === 'undefined') {
         var lookupCallbacks = {}; // lower-case name -> everyone waiting for that artist
         var lookupTimer = null;
         var lastLookupAt = 0;
+        var mbBlockedUntil = 0; // MusicBrainz asked for a pause
+        var NEEDS_TOKEN = 'add your user token in Global settings to see this';
 
         function enc(v) { return encodeURIComponent(v); }
         function same(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
@@ -66,10 +68,17 @@ if (typeof ListenBrainzApi === 'undefined') {
             if (token && url.indexOf(API) === 0) headers.Authorization = 'Token ' + token;
             XmlHttpGet.request(body ? 'POST' : 'GET', url, headers, body, TIMEOUT_MS, function (status, text, retryAfter) {
                 var json = null;
-                if (status === 429 && !retried) {
-                    window.SetTimeout(function () { getJson(url, body, done, true); },
-                        1000 * Math.min(30, Number(retryAfter) || 5));
-                    return;
+                if (status === 429 || status === 503) {
+                    var delay = 1000 * Math.min(30, Number(retryAfter) || 5);
+                    if (url.indexOf('https://musicbrainz.org/') === 0) {
+                        // The other panels wait too, and a second longer than the retry below.
+                        mbBlockedUntil = Date.now() + delay + MB_INTERVAL_MS;
+                        MusicBrainzGate.announce(mbBlockedUntil);
+                    }
+                    if (!retried) {
+                        window.SetTimeout(function () { getJson(url, body, done, true); }, delay);
+                        return;
+                    }
                 }
                 // XMLHTTP reports 204 as 1223.
                 if (status === 204 || status === 1223) return done({});
@@ -111,7 +120,7 @@ if (typeof ListenBrainzApi === 'undefined') {
         function pumpLookups() {
             if (lookupTimer !== null || !lookups.length) return;
             var now = Date.now();
-            var wait = Math.max(MB_INTERVAL_MS - (now - lastLookupAt), MusicBrainzGate.wait(MB_INTERVAL_MS, now));
+            var wait = Math.max(MB_INTERVAL_MS - (now - lastLookupAt), mbBlockedUntil - now, MusicBrainzGate.wait(MB_INTERVAL_MS, now));
             if (wait > MB_MAX_WAIT_MS) {
                 // Another panel was told to back off. Say so now instead of loading for a minute.
                 lookups.splice(0).forEach(function (lookup) { finishLookup(lookup.key, 'MusicBrainz is busy, try again later'); });
@@ -157,7 +166,7 @@ if (typeof ListenBrainzApi === 'undefined') {
             artistMbid(artist, handle, function (mbid, why) {
                 if (!mbid) return done(why ? null : [], mbid, why);
                 if (!PlaybackStatsSource.listenbrainzToken()) {
-                    return done(null, mbid, 'add your user token in Global settings to see this');
+                    return done(null, mbid, NEEDS_TOKEN);
                 }
                 getJson(API + 'popularity/' + kind + '-for-artist/' + mbid, null, function (json, why) {
                     done(json instanceof Array ? json : null, mbid, why);
@@ -193,15 +202,19 @@ if (typeof ListenBrainzApi === 'undefined') {
             });
         }
 
+        // The info answers always carry your own plays, which need no connection. `failed` says
+        // why the rest is missing, when it could not be fetched.
         function artistInfo(params, handle, done) {
-            artistMbid(params.artist, handle, function (mbid) {
+            artistMbid(params.artist, handle, function (mbid, why) {
                 var info = { name: params.artist, stats: { userplaycount: upcField(handle, 'listenbrainz_artist_playcount') },
                     tags: { tag: [] }, similar: { artist: [] } };
+                if (why) info.failed = why;
                 if (!mbid) return done({ artist: info });
                 all([
                     function (next) {
-                        getJson(API + 'popularity/artist', JSON.stringify({ artist_mbids: [mbid] }), function (json) {
+                        getJson(API + 'popularity/artist', JSON.stringify({ artist_mbids: [mbid] }), function (json, why) {
                             var row = json && json[0];
+                            if (why) info.failed = why;
                             if (row) {
                                 info.stats.listeners = row.total_user_count;
                                 info.stats.playcount = row.total_listen_count;
@@ -230,8 +243,9 @@ if (typeof ListenBrainzApi === 'undefined') {
         }
 
         function albumInfo(params, handle, done) {
-            popularList('top-release-groups', params.artist, handle, function (rows) {
+            popularList('top-release-groups', params.artist, handle, function (rows, mbid, why) {
                 var album = { name: params.album, userplaycount: upcField(handle, 'listenbrainz_album_playcount') };
+                if (why && why !== NEEDS_TOKEN) album.failed = why;
                 for (var i = 0; rows && i < rows.length; i++) {
                     if (!same(groupName(rows[i]), params.album)) continue;
                     album.listeners = rows[i].total_user_count;
@@ -244,7 +258,7 @@ if (typeof ListenBrainzApi === 'undefined') {
 
         function trackInfo(params, handle, done) {
             var id = field(handle, '$meta(musicbrainz_trackid,0)');
-            popularList('top-recordings', params.artist, handle, function (rows) {
+            popularList('top-recordings', params.artist, handle, function (rows, mbid, why) {
                 var track = { name: params.track, userplaycount: upcField(handle, 'listenbrainz_playcount'),
                     userloved: upcField(handle, 'listenbrainz_loved') === '1' ? '1' : '0' };
                 var found = null, i;
@@ -254,16 +268,16 @@ if (typeof ListenBrainzApi === 'undefined') {
                 for (i = 0; rows && i < rows.length && !found; i++) {
                     if (same(rows[i].recording_name, params.track)) found = rows[i];
                 }
-                function answer(row) {
+                function answer(row, why) {
                     if (row) {
                         track.listeners = row.total_user_count;
                         track.playcount = row.total_listen_count;
-                    }
+                    } else if (why && why !== NEEDS_TOKEN) track.failed = why;
                     done({ track: track });
                 }
-                if (found || !isMbid(id)) return answer(found);
-                getJson(API + 'popularity/recording', JSON.stringify({ recording_mbids: [id] }), function (json) {
-                    answer(json && json[0]);
+                if (found || !isMbid(id)) return answer(found, why);
+                getJson(API + 'popularity/recording', JSON.stringify({ recording_mbids: [id] }), function (json, why) {
+                    answer(json && json[0], why);
                 });
             });
         }

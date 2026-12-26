@@ -1785,8 +1785,10 @@ function applyMySetting(settingId, value) {
 			return;
 		case 'activeColour':
 			if (value == AccentMode.Custom) {
-				var pickedActive = utils.ColourPicker(window.ID, opt_accent_custom || UI_ACCENT);
-				apply_accent_mode(AccentMode.Custom, pickedActive);
+				var pickedActive = RivageUI.pickColour(opt_accent_custom || UI_ACCENT);
+				// Cancel goes back to the colour chosen before; without one there is nothing to switch to.
+				if (pickedActive === null && !opt_accent_custom) return;
+				apply_accent_mode(AccentMode.Custom, pickedActive === null ? undefined : pickedActive);
 			} else set_accent_mode(value == AccentMode.AlbumArt ? AccentMode.AlbumArt : AccentMode.Default);
 			return;
 		case 'inactiveColour':
